@@ -1,6 +1,8 @@
-# mongodb-typescript
+# MongoDB TypeScript — Embedded document database
 
-An embedded document database written in TypeScript. It includes its own BSON codec, a query and aggregation engine, indexes, transactions, resumable change streams, and a server for MongoDB drivers with loopback defaults and optional networked replica and shard members. The ESM package has zero runtime dependencies.
+Query and aggregate documents in Node.js with an embedded TypeScript database or connect through MongoDB drivers. Use BSON, indexes, transactions, and resumable change streams. The server defaults to loopback and supports networked replica and shard members. The ES module package has zero runtime dependencies.
+
+[Quick start](#run-from-source) · [Features](https://github.com/Lakehouse-Typescript/mongodb-typescript/blob/main/FEATURES.md) · [Collections](#embedded-collections) · [Verification](#verification) · [Compatibility](#compatibility-scope)
 
 Build local applications and run tests with reproducible data. This independent implementation targets MongoDB 8.0.
 

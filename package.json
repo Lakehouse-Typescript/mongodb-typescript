@@ -2,7 +2,7 @@
   "name": "@lakehouse-typescript/mongodb-typescript",
   "version": "0.1.0",
   "private": true,
-  "description": "Embedded document database with MongoDB-style collections, queries and aggregation in TypeScript",
+  "description": "Query and aggregate documents in Node.js with an embedded TypeScript database or connect through MongoDB drivers.",
   "type": "module",
   "files": [
     "dist"
