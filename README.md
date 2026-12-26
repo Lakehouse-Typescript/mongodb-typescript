@@ -2901,6 +2901,7 @@ npm run test:text
 npm run test:redact
 npm run test:ttl
 npm run test:clustered
+npm run test:index-scans -- --clustered
 npm run test:conversion
 npm run test:recovery
 npm run test:incremental

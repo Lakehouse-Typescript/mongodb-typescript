@@ -565,8 +565,8 @@ const logs = await db.createCollection('clustered_logs', {
 const locator = (await logs.find().showRecordId().next())?.$recordId
 if (locator instanceof Binary) locator.value()
 else locator?.toBigInt()
-// @ts-expect-error Only the ascending _id key supports clustering.
 await db.createCollection('invalid_cluster', {
+  // @ts-expect-error Only the ascending _id key supports clustering.
   clusteredIndex: { key: { createdAt: 1 }, unique: true },
 })
 const documents = new GridFSBucket(db, { bucketName: 'docs', chunkSizeBytes: 64 })

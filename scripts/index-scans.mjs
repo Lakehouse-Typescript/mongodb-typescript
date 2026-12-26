@@ -2,6 +2,13 @@ import assert from 'node:assert/strict'
 import { MongoDB, Long, Double, BSONRegExp, MinKey, MaxKey, Decimal128 } from '../dist/index.js'
 
 const db = MongoDB.memory()
+const clustered = process.argv.includes('--clustered')
+async function indexedCollection(name) {
+  if (!clustered) return db.collection(name)
+  return db.createCollection(name, {
+    clusteredIndex: { key: { _id: 1 }, unique: true, name: 'pk' },
+  })
+}
 try {
   const docs = [
     {},
@@ -88,7 +95,7 @@ try {
     { 'a.1.x': 1 },
   ].entries()) {
     for (const sparse of [false, true]) {
-      const c = db.collection('k' + i + sparse)
+      const c = await indexedCollection('k' + i + sparse)
       await c.insertMany(docs)
       await c.createIndex(spec, { sparse })
       for (const [j, filter] of queries.entries()) {
@@ -123,7 +130,7 @@ try {
     { $type: 'number' },
   ]
   for (const [i, required] of partials.entries()) {
-    const c = db.collection('partial' + i)
+    const c = await indexedCollection('partial' + i)
     await c.insertMany(docs.map((d) => ({ ...d, k: 1 })))
     await c.createIndex({ k: 1 }, { partialFilterExpression: { 'a.x': required } })
     await c.createIndex({ 'a.y': 1 })
@@ -223,7 +230,7 @@ try {
     for (const dir of [1, -1])
       for (const sparse of [true, false])
         for (const prefix of [true, false]) {
-          const c = db.collection('mixed' + total)
+          const c = await indexedCollection('mixed' + total)
           await c.insertMany(mixed)
           const key = prefix ? { b: -dir, [path]: dir, d: 1 } : { [path]: dir, b: -dir, d: 1 }
           await c.createIndex(key, { name: 'idx', sparse })
@@ -248,7 +255,7 @@ try {
   // Compare ordered unions with an independent document sort and a unique
   // tie-breaker. The two compound indexes traverse opposite directions.
   for (const array of [false, true]) {
-    const c = db.collection('ordered' + array)
+    const c = await indexedCollection('ordered' + array)
     await c.insertMany(
       Array.from({ length: 91 }, (_, i) => ({
         _id: i,
