@@ -1,3 +1,5 @@
+import { strictPipeline } from './api-pipeline.js'
+import { strictApi, planningTable } from './api-index.js'
 import { checkPipeline } from './pipeline-limits.js'
 import { chooseIndex, resolveHint, type Table, type State } from './indexes.js'
 import { countPrefix } from './count.js'
@@ -21,6 +23,7 @@ export function resolveView(state: State, name: string, vars: Doc) {
       'View collation does not match the operation',
       167,
     )
+    if (Reflect.has(vars, strictApi)) strictPipeline(table.options.pipeline)
     layers.push(table.options.pipeline ?? [])
     name = table.options.viewOn
     table = state.get(name)
@@ -252,6 +255,7 @@ export function viewCount(
   if (!['$count', '$group'].includes(op(steps[end]) ?? '')) return
   const sort = steps[at].$sort
   if (!Object.keys(sort).length || !Object.values(sort).every((v) => v === 1 || v === -1)) return
+  table = planningTable(table, vars)
   const { natural, forced } = resolveHint(table, settings.hint)
   if (natural !== undefined) return
   const filter = at ? steps[0].$match : {}

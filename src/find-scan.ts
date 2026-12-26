@@ -93,14 +93,32 @@ export function* scanKeys(
     ),
   )
   let at = 0
+  let exhausted: ((key: any[]) => number) | undefined
   while (at < ranges.length) {
     const start = ranges[at]
-    const from = (key: any[]) => (start(key) * sign < 0 ? -sign : 0)
+    const past = exhausted
+    exhausted = undefined
+    const from = (key: any[]) =>
+      (past ? past(key) * sign <= 0 : start(key) * sign < 0) ? -sign : 0
     let seek = false
     for (const [key, bucket] of range(from, reverse)) {
+      const previous = at
       while (at < ranges.length && ranges[at](key) * sign > 0) at++
       if (at === ranges.length || ranges[at](key) * sign < 0) {
         plan.totalKeysExamined!++
+        // Once a trailing interval is exhausted, seek just past its parent
+        // prefix. The first key in the next group may require another seek.
+        if (previous !== at && at < ranges.length && prefixes.length > 1) {
+          const last = prefixes[Math.floor((at - 1) / intervals.length)]
+          const next = prefixes[Math.floor(at / intervals.length)]
+          for (let i = 0; i < last.length; i++) {
+            if (index.pattern.compareValues(key[i], last[i])) break
+            if (index.pattern.compareValues(last[i], next[i])) {
+              exhausted = position(index.pattern, last.slice(0, i + 1))
+              break
+            }
+          }
+        }
         seek = true
         break
       }

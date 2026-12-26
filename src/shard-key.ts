@@ -18,7 +18,7 @@ export interface Routing {
   key: Doc
   unique: boolean
   unsplittable?: true
-  emptyCopies?: { shard: string; indexes: number }[]
+  emptyCopies?: { shard: string; indexes: number; unstableIndexes?: string[] }[]
   buckets?: true
   chunks: Chunk[]
   chunkSize?: number

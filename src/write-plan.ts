@@ -8,12 +8,12 @@ import { scanRows } from './find-scan.js'
 import { select, type Table } from './indexes.js'
 import { sorted, sortKeys, sortRows } from './keys.js'
 import { recordPlan } from './metrics.js'
-import { variables, cmp, collationKey } from './options.js'
+import { variables, cmp, collationKey, timestampSource, fillEmptyTimestamps } from './options.js'
 import { projector } from './projection.js'
 import { compile } from './query.js'
 import { seriesUpdate } from './timeseries.js'
-import { identical } from './update-diff.js'
-import { seed, updater } from './update.js'
+import { changesDocument, type ModifierLog } from './update-diff.js'
+import { seed, updater, validateUpsertQuery } from './update.js'
 import {
   check,
   clone,
@@ -53,6 +53,7 @@ export function prepareUpdate(
   replace: boolean,
 ): ReturnType<typeof updater> {
   check(!many || !replace, 'Multi-update requires operators or a pipeline', 9)
+  if (options.upsert) validateUpsertQuery(filter)
   if (t?.options.timeseries)
     seriesUpdate(t.options.timeseries, filter, update, many, options.upsert)
   const request = options[modifyRequest]
@@ -89,9 +90,13 @@ export function prepareUpdate(
     }
   }
   const apply = updater(update, filter, options.arrayFilters, replace, vars)
+  if (replace && !options.bypassEmptyTsReplacement)
+    return (row, upsert) => fillEmptyTimestamps(apply(row, upsert), timestampSource(vars))
   if (!request?.upsertSupplied) return apply
+  // A supplied insert uses a separate replacement, even for a pipeline with bypass enabled.
   const insert = updater(constants!.new, filter, [], true, vars)
-  return (row, upsert, log) => (upsert ? insert(row, true) : apply(row, false, log))
+  return (row, upsert, log) =>
+    upsert ? fillEmptyTimestamps(insert(row, true), timestampSource(vars)) : apply(row, false, log)
 }
 
 export function modifySort(
@@ -267,15 +272,17 @@ export function planModification(
   function simulate(before?: Doc) {
     let after: Doc | undefined
     if (apply) {
-      const base = before ?? seed(filter)
-      after = apply(base, !before)
+      const base = before ?? seed(filter, replace, vars)
+      const log: ModifierLog | undefined =
+        result.express && !replace && !Array.isArray(update) ? [] : undefined
+      after = apply(base, !before, log)
       if (Object.hasOwn(base, '_id')) {
         if (!Object.hasOwn(after, '_id')) after = { _id: base._id, ...after }
         check(equal(base._id, after._id), 'The _id field is immutable', 66)
       }
       // The classic UPDATE stage counts attempted changes, even identical images.
       if (!before) result.upserted++
-      else if (!result.express || !identical(before, after)) result.modified++
+      else if (!result.express || changesDocument(before, after, log)) result.modified++
     }
     if (before) result.matched++
     const value = result.after ? after : before

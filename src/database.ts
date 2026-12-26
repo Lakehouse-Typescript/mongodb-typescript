@@ -1,3 +1,16 @@
+import {
+  expectUUID,
+  CollectionUUIDMismatch,
+  uuidTarget,
+  readByUUID,
+  type CollectionIdentity,
+} from './collection-uuid.js'
+import {
+  metadataCatalog,
+  metadataOptions,
+  validateMetadata,
+  type ValidateDBMetadataOptions,
+} from './api-metadata.js'
 import { naturalRows } from './clustered.js'
 import { GridFSBucket, type GridFSBucketOptions } from './gridfs.js'
 import type { QueryStatsConfiguration, QueryStatsEntry, QueryStatsOptions } from './query-stats.js'
@@ -135,8 +148,8 @@ import {
 import { bucketSource, documents } from './views.js'
 import { aggregate, type AggregateOptions } from './aggregate.js'
 import type { Doc } from './values.js'
-import { type Binary, Long, type ObjectId } from './bson.js'
-import { Collection, type CollectionOptions } from './collection.js'
+import { type Binary, Long, type ObjectId, type UUID } from './bson.js'
+import { Collection, CollectionReader, type CollectionOptions } from './collection.js'
 import { Cursor } from './cursor.js'
 import {
   type State,
@@ -194,6 +207,11 @@ function catalogChange(change: Mutation) {
     'dropDatabase',
   ].includes(change.operationType)
 }
+interface WriteOptions extends CollectionIdentity {
+  createEmpty?: boolean
+  dropIndexes?: boolean
+}
+type Maintenance<T> = { changed: boolean; value: T }
 export interface Access {
   constants(): ReturnType<typeof constants>
   databaseName: () => string
@@ -212,6 +230,7 @@ export interface Access {
     explain?: boolean,
   ): ChangeStream<R>
   snapshotSession?: boolean
+  session?: SessionId
   retry?: RetryBatch
   track?(cursor: Cursor): void
   operationTime(): import('./bson.js').Timestamp
@@ -223,11 +242,11 @@ export interface Access {
   sampleQueries(commands: Doc[], result: Doc): Promise<void> | undefined
   sessions(implicit: boolean, uids: Binary[], limit: number): SessionRecord[]
   read<T>(fn: (state: State) => T, request?: ReadRequest): Promise<T>
-  maintain<T extends { repaired: boolean }>(fn: (state: State) => T): Promise<T>
+  maintain<T>(fn: (state: State) => Maintenance<T> | Promise<Maintenance<T>>): Promise<T>
   write<T>(
     name: string,
     fn: (target: Table, state: State) => T,
-    createEmpty?: boolean,
+    options?: WriteOptions,
     retry?: RetryBatch,
   ): Promise<T>
   output<T>(
@@ -237,7 +256,7 @@ export interface Access {
     request?: ReadRequest,
   ): Promise<T>
   rename(name: string, to: string, options: RenameOptions): Promise<void>
-  drop(name: string): Promise<boolean>
+  drop(name: string, options?: CollectionIdentity): Promise<boolean>
 }
 function dropped(changes: Mutation[], coll: string, t: Table) {
   if (t.series) changes.push({ coll, operationType: 'drop', nsType: 'timeseries' })
@@ -609,7 +628,7 @@ export class MongoDB {
           bases.set(name, base)
           participant = MongoDB.memory({ databaseName: name, ttlMonitorIntervalMS: 0 })
           participant.#state = base
-          participant.#access.constants = () => constants(time, shared.memory)
+          participant.#access.constants = () => journal.clock(time)
           participant.#access.operationTime = () => time
           participant.#access.querySettings = () => journal.current.querySettings ?? []
           participant.#staged = writes.changes
@@ -700,6 +719,11 @@ export class MongoDB {
           await publish(prepared, batches)
           if (error) throw error
         })
+      },
+      validateDBMetadata(input: ValidateDBMetadataOptions) {
+        assertClientOpen()
+        const options = metadataOptions(input)
+        return validateMetadata(metadataCatalog(MongoDB[catalogRoots](databases), options), options)
       },
       listDatabases(options: ListDatabasesOptions) {
         assertClientOpen()
@@ -868,7 +892,10 @@ export class MongoDB {
     this.#shared?.assertClientOpen()
     check(!this.#groupWrite?.writes.failed, 'Transaction aborted', 251)
   }
-  #commit<T>(change: (next: State, changes: Mutation[]) => T, retry?: RetryBatch): Promise<T> {
+  #commit<T>(
+    change: (next: State, changes: Mutation[]) => T | Promise<T>,
+    retry?: RetryBatch,
+  ): Promise<T> {
     this.#assertOpen()
     const epoch = this.#shared?.writeEpoch()
     const execute = async () => {
@@ -876,7 +903,10 @@ export class MongoDB {
       const next = new Map(this.#state)
       const changes: Mutation[] = []
       if (retry) await retry.begin(this.#journal.retries)
-      const value = change(next, changes)
+      const pending = change(next, changes)
+      const value = pending instanceof Promise ? await pending : pending
+      if (pending instanceof Promise)
+        check(epoch === this.#shared?.writeEpoch(), 'Primary changed during write', 10107)
       if (!changes.length) return value
       updateViews(next, this.databaseName, changes)
       if (this.#staged) {
@@ -1204,7 +1234,7 @@ export class MongoDB {
     })
   }
   #access: Access = {
-    constants: () => constants(this.#journal.time, this[aggregationMemory]),
+    constants: () => this.#journal.clock(),
     databaseName: () => this.databaseName,
     inTransaction: () => !!this.#staged,
     waitForChange: (name, expected, timeout, signal) =>
@@ -1287,7 +1317,7 @@ export class MongoDB {
         if (point) {
           point.time = at
           point.missing =
-            !!request.command.find &&
+            typeof request.command.find === 'string' &&
             !state.has(request.command.find) &&
             !bucketSource(state, request.command.find)
         }
@@ -1311,13 +1341,17 @@ export class MongoDB {
       return observe()
     },
     maintain: (fn) =>
-      this.#commit((state, changes) => {
-        const result = fn(state)
-        if (result.repaired) changes.push({ internal: true, operationType: 'update' })
-        return result
+      this.#commit(async (state, changes) => {
+        const { value, changed } = await fn(state)
+        if (changed) changes.push({ internal: true, operationType: 'update' })
+        return value
       }),
-    write: async (name, fn, createEmpty = false, retry) =>
+    write: async (name, fn, { createEmpty, collectionUUID, dropIndexes } = {}, retry) =>
       this.#commit((state, changes) => {
+        if (collectionUUID != null) {
+          const coll = dropIndexes && state.get(name)?.series ? 'system.buckets.' + name : name
+          expectUUID(state, { db: this.databaseName, coll }, collectionUUID)
+        }
         check(name !== 'system.views', 'Use view commands to update system.views', 20)
         check(!name.startsWith('system.buckets.'), 'Bucket storage is read-only', 20)
         if (createEmpty && this.#groupWrite)
@@ -1380,9 +1414,18 @@ export class MongoDB {
         parseRename(this.databaseName + '.' + name, this.databaseName + '.' + to, options),
       )
     },
-    drop: async (name) =>
+    drop: async (name, { collectionUUID } = {}) =>
       this.#commit((state, changes) => {
         const t = state.get(name)
+        if (collectionUUID != null) {
+          const coll = t?.series && !this.#journal.routing ? 'system.buckets.' + name : name
+          expectUUID(state, { db: this.databaseName, coll }, collectionUUID)
+          check(
+            !t?.series,
+            'Cannot specify collectionUUID when dropping a time-series collection',
+            72,
+          )
+        }
         if (!t) return false
         if (name === 'system.views') {
           for (const [coll, view] of state) {
@@ -1433,6 +1476,13 @@ export class MongoDB {
   gridFSBucket<Id = ObjectId>(options?: GridFSBucketOptions) {
     return new GridFSBucket<Id>(this, options)
   }
+  collectionByUUID<T extends Doc = Doc>(id: UUID) {
+    return this[readByUUID]<T>(id)
+  }
+  [readByUUID]<T extends Doc = Doc>(id: UUID, resolved?: (name: string) => void) {
+    this.#assertOpen()
+    return new CollectionReader<T>(uuidTarget(id, resolved), this.#access)
+  }
   collection<T extends Record<string, any> = Record<string, any>>(
     name: string,
     options: CollectionOptions = {},
@@ -1447,21 +1497,30 @@ export class MongoDB {
     const access: Access = {
       ...this.#access,
       retry,
-      write: <T>(coll: string, fn: (target: Table, state: State) => T, create?: boolean) =>
-        this.#access.write(
-          coll,
-          (t, state) =>
-            statement
-              ? (retry.run(
-                  statement.index,
-                  statement.kind,
-                  () => fn(t, state) as Doc,
-                  statement.kind !== 'insert' || !t.series,
-                ) as T)
-              : fn(t, state),
-          create,
-          retry,
-        ),
+      write: <T>(coll: string, fn: (target: Table, state: State) => T, options?: WriteOptions) =>
+        this.#access
+          .write(
+            coll,
+            (t, state) =>
+              statement
+                ? (retry.run(
+                    statement.index,
+                    statement.kind,
+                    () => fn(t, state) as Doc,
+                    statement.kind !== 'insert' || !t.series,
+                  ) as T)
+                : fn(t, state),
+            options,
+            retry,
+          )
+          .catch((error) => {
+            // Replayed statements return their committed result even after a rename.
+            if (statement && error instanceof CollectionUUIDMismatch) {
+              const saved = retry.lookup(statement.index, statement.kind)
+              if (saved) return saved as T
+            }
+            throw error
+          }),
     }
     return this.#collection<Doc>(name, {}, access)
   }
@@ -1565,8 +1624,10 @@ export class MongoDB {
     })
     return collection
   }
-  async modifyCollection(name: string, options: ModifyCollectionOptions) {
+  async modifyCollection(name: string, { collectionUUID, ...options }: ModifyCollectionOptions) {
     return this.#commit((state, changes) => {
+      if (collectionUUID != null)
+        expectUUID(state, { db: this.databaseName, coll: name }, collectionUUID)
       const start = now()
       const prev = state.get(name)
       check(name !== 'system.views', 'Reserved view catalog namespace', 73)
@@ -1656,6 +1717,14 @@ export class MongoDB {
   aggregate<R extends Doc = Doc>(stages: Doc[], options: AggregateOptions = {}) {
     return aggregate<R>(this.#access, undefined, stages, options)
   }
+  async validateDBMetadata(input: Omit<ValidateDBMetadataOptions, 'db'>) {
+    check(!this.#staged, 'Metadata validation is unavailable in a transaction', 263)
+    const options = metadataOptions(input)
+    check(options.db === undefined, 'Use an embedded client to select a database', 40415)
+    return this.#access.read((state) =>
+      validateMetadata(metadataCatalog([[this.databaseName, state]], options), options),
+    )
+  }
   dbHash(options: DbHashOptions = {}) {
     return databaseHash(this.#access, options)
   }
@@ -1691,8 +1760,8 @@ export class MongoDB {
       this.#access.read((state) => listCollections(state, filter, options)),
     )
   }
-  async dropCollection(name: string) {
-    return this.#access.drop(name)
+  async dropCollection(name: string, options: CollectionIdentity = {}) {
+    return this.#access.drop(name, options)
   }
   async dropDatabase() {
     return this.#commit((state, changes) => {
@@ -1712,7 +1781,7 @@ export class MongoDB {
     const epoch = this.#shared?.writeEpoch()
     const [base, time] = await this.#access.read((state) => [state, this.#journal.time] as const)
     const db = MongoDB.memory({ databaseName: this.databaseName })
-    db.#access.constants = () => constants(time, this[aggregationMemory])
+    db.#access.constants = () => this.#journal.clock(time)
     db.#access.operationTime = () => time
     db.#access.querySettings = this.#access.querySettings
     if (identity) db.#sessionBase = base

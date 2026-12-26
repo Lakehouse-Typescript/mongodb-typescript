@@ -109,12 +109,15 @@ export function set(doc: Doc, path: string, value: any, remove = false) {
   }
 }
 // Query traversal keeps the separate values reached through arrays.
-export function values(doc: any, path: string, fixed?: Set<any[]>): any[] {
-  const parts = pathParts(path)
+export function values(doc: any, path: string | string[], fixed?: Set<any[]>): any[] {
+  const parts = typeof path === 'string' ? pathParts(path) : path
   function walk(v: any, i: number): any[] {
     if (i === parts.length) return [v]
     const k = parts[i]
     if (Array.isArray(v)) {
+      // A trailing empty component addresses this array as a whole.
+      // On a document it still names the literal empty-string field.
+      if (k === '' && i + 1 === parts.length) return [v]
       // A numeric component may name both an array position and a child field.
       const children: any[] = v.filter(object).flatMap((x) => walk(x, i))
       if (arrayIndex(k) && Object.hasOwn(v, k)) {

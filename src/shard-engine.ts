@@ -1,3 +1,6 @@
+import { explainWrite } from './write-command.js'
+import { modifyCommand } from './modify-command.js'
+import { metadataCatalog, validateMetadata } from './api-metadata.js'
 import { shardDatabaseList, shardDatabaseStats } from './shard-databases.js'
 import { bucketSource } from './views.js'
 import { collectionStats, statsRows } from './statistics.js'
@@ -13,7 +16,7 @@ import { calculateObjectSize, deserialize, serialize } from './bson.js'
 import { EmbeddedClient, clientGroup } from './client.js'
 import { explain } from './explain.js'
 import { findById, select, type State } from './indexes.js'
-import { check, equal, MongoError } from './values.js'
+import { check, equal, MongoError, type Doc } from './values.js'
 
 export type ShardRequest =
   | { action: 'open'; directory: string; generation: string; member?: number; turn?: RouterTurn }
@@ -40,6 +43,7 @@ export type ShardRequest =
       db: string
       coll: string
       filter: Uint8Array
+      apiStrict?: boolean
       profile?: boolean
       limit?: number
       skip?: number
@@ -210,6 +214,20 @@ export function shardEngine(pinned?: { generation: string; bytes: Uint8Array }) 
     }
     if (msg.action === 'stats' && msg.detail) {
       const request = deserialize(msg.detail, { promoteLongs: false })
+      if (request.kind === 'validateDBMetadata') {
+        let databases
+        if (cached?.generation === msg.generation) {
+          databases = metadataCatalog(cached.roots, request.options)
+        } else {
+          // A pinned generation already stores the definitions beside the data.
+          const bytes =
+            pinned?.bytes ?? (await (await fileStorage(filename(msg.generation))).load())
+          check(bytes, 'Missing shard generation', 14)
+          databases = (await unpack(bytes, msg.generation)).databases
+        }
+        const result = validateMetadata(databases, request.options)
+        return serialize({ generation: msg.generation, result })
+      }
       const list = request.kind === 'listDatabases'
       // An admitted read can decode just one database. A names-only listing
       // skips table and index reconstruction on every shard.
@@ -295,11 +313,23 @@ export function shardEngine(pinned?: { generation: string; bytes: Uint8Array }) 
         const client = new EmbeddedClient({ ttlMonitorIntervalMS: 0 })
         try {
           const state = cached.roots.get(msg.db)
-          check(state && state.has(body.find), 'Missing routed collection', 14)
+          const op = Object.keys(body)[0]
+          const name = body[op]
+          check(state && state.has(name), 'Missing routed collection', 14)
           client[clientGroup].mountPartitions(
-            new Map([[msg.db, new Map([[body.find, state.get(body.find)!]])]]),
+            new Map([[msg.db, new Map([[name, state.get(name)!]])]]),
           )
-          const cursor = client.db(msg.db).collection(body.find).find(body.filter, body)
+          const collection = client.db(msg.db).collection(name)
+          if (op === 'update' || op === 'delete')
+            return serialize(await explainWrite(collection, body, verbosity ?? 'allPlansExecution'))
+          if (op === 'findAndModify' || op === 'findandmodify')
+            return serialize(
+              await modifyCommand(collection, body, false, verbosity ?? 'allPlansExecution'),
+            )
+          check(op === 'find', 'Expected a routed find or write preview', 14)
+          // Like the router, explain validates the UUID type without binding a find cursor.
+          delete body.collectionUUID
+          const cursor = collection.find(body.filter, body)
           const plan = await cursor.explain(verbosity ?? 'executionStats')
           return serialize(explain(plan, body, verbosity))
         } finally {
@@ -309,6 +339,7 @@ export function shardEngine(pinned?: { generation: string; bytes: Uint8Array }) 
       const t = cached.roots.get(msg.db)?.get(msg.coll)
       check(t && !t.series && !t.options.viewOn, 'Missing routed collection', 14)
       const filter = deserialize(msg.filter, { promoteLongs: false, preserveDoubles: 'integral' })
+      const options: Doc = msg.apiStrict ? { apiStrict: true } : {}
       const {
         rows: matches,
         plan,
@@ -316,7 +347,7 @@ export function shardEngine(pinned?: { generation: string; bytes: Uint8Array }) 
       } = select(
         t,
         filter,
-        {},
+        options,
         undefined,
         msg.limit || msg.skip ? { limit: msg.limit, skip: msg.skip } : undefined,
       )

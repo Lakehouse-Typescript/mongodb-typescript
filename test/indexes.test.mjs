@@ -234,7 +234,10 @@ test('only shared elemMatch scopes can intersect multikey bounds', async () => {
   const cases = [
     [{ 'a.b.x': 1, 'a.b.y': 1 }, [1, 2, 3], 3],
     [{ a: { $elemMatch: { 'b.x': 1, 'b.y': 1 } } }, [1, 2], 3],
-    [{ a: { $elemMatch: { b: { $elemMatch: { x: 1, y: 1 } } } } }, [2], 1],
+    [{ a: { $elemMatch: { b: { $elemMatch: { x: 1, y: 1 } } } } }, [2], 3],
+    [{ 'a.b': { $elemMatch: { x: 1, y: 1 } } }, [2], 1],
+    [{ 'a.b': { $all: [{ $elemMatch: { x: 1, y: 1 } }] } }, [2], 1],
+    [{ 'a.b': { $all: [{ $elemMatch: { x: 1 } }, { $elemMatch: { y: 1 } }] } }, [1, 2, 3], 3],
     [
       { $and: [{ a: { $elemMatch: { 'b.x': 1 } } }, { a: { $elemMatch: { 'b.y': 1 } } }] },
       [1, 2, 3],
@@ -242,7 +245,16 @@ test('only shared elemMatch scopes can intersect multikey bounds', async () => {
     ],
   ]
   for (const [query, ids, examined] of cases) {
-    const cursor = c.find(query).sort({ _id: 1 })
+    const ordered = c.find(query).sort({ _id: 1 })
+    const automatic = await ordered.explain()
+    assert.equal(automatic.indexName, '_id_')
+    assert.equal(automatic.totalDocsExamined, 3)
+    assert.deepEqual(
+      (await ordered.toArray()).map((r) => r._id),
+      ids,
+    )
+    // Isolate multikey bound intersection from the ordered _id candidate.
+    const cursor = c.find(query, { hint: { 'a.b.x': 1, 'a.b.y': -1 } }).sort({ _id: 1 })
     const plan = await cursor.explain()
     assert.equal(plan.stage, 'IXSCAN')
     assert.equal(plan.totalDocsExamined, examined)

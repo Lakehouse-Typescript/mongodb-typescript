@@ -1,3 +1,5 @@
+import { validateArrayFilters } from './update.js'
+import { strictApi } from './api-index.js'
 import { sampleOptions } from './query-sampling.js'
 import { explainModification } from './explain.js'
 import { Double, Timestamp } from './bson.js'
@@ -68,13 +70,7 @@ export async function modifyCommand(
   validateCommandOptions(cmd, fields, true, transaction)
   for (const name of ['query', 'sort', 'fields', 'let', 'collation'])
     check(cmd[name] == null || object(cmd[name]), 'Expected document for ' + name, 14)
-  for (const name of [
-    'new',
-    'upsert',
-    'remove',
-    'bypassDocumentValidation',
-    'bypassEmptyTsReplacement',
-  ])
+  for (const name of ['new', 'upsert', 'remove', 'bypassDocumentValidation'])
     check(
       cmd[name] == null || typeof cmd[name] === 'boolean' || numeric(cmd[name]),
       'Expected boolean for ' + name,
@@ -83,12 +79,7 @@ export async function modifyCommand(
   if (cmd.stmtId != null) check(bsonType(cmd.stmtId) === 'int', 'Expected integer statement id', 14)
   if (Object.hasOwn(cmd, 'hint'))
     check(typeof cmd.hint === 'string' || object(cmd.hint), 'Hint must be a string or document', 9)
-  if (cmd.arrayFilters != null)
-    check(
-      Array.isArray(cmd.arrayFilters) && cmd.arrayFilters.every(object),
-      'Expected an array of filter documents',
-      14,
-    )
+  validateArrayFilters(cmd.arrayFilters)
   const remove = truth(cmd.remove),
     after = truth(cmd.new),
     upsert = truth(cmd.upsert)
@@ -108,6 +99,7 @@ export async function modifyCommand(
     }
   }
   const options: ModifyOptions<true> = {
+    ...((cmd.apiStrict || Reflect.has(cmd, strictApi)) && { [strictApi]: true }),
     includeResultMetadata: true,
     ...sampleOptions(cmd),
     [modifyRequest]: {
@@ -120,6 +112,7 @@ export async function modifyCommand(
     arrayFilters: cmd.arrayFilters ?? undefined,
     let: cmd.let ?? undefined,
     bypassDocumentValidation: truth(cmd.bypassDocumentValidation),
+    bypassEmptyTsReplacement: cmd.bypassEmptyTsReplacement,
     hint: object(cmd.hint) && !Object.keys(cmd.hint).length ? undefined : cmd.hint,
     sort: cmd.sort ?? undefined,
     collation: cmd.collation && Object.keys(cmd.collation).length ? cmd.collation : undefined,

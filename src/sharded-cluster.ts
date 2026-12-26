@@ -1,3 +1,13 @@
+import { routedWritePlan } from './shard-write-plan.js'
+import { uuidReads } from './collection-uuid.js'
+import {
+  indexError,
+  mergeMetadata,
+  metadataOptions,
+  routedMetadata,
+  type ValidateDBMetadataOptions,
+  type ValidateDBMetadataResult,
+} from './api-metadata.js'
 import { checkDatabaseName } from './database.js'
 import {
   databaseStatsReply,
@@ -35,7 +45,7 @@ import { deserialize, serialize } from './bson.js'
 import { EmbeddedClient, clientGroup } from './client.js'
 import { listen, type ServerOptions } from './listener.js'
 import { CommitQueue } from './persistence.js'
-import { check, clone, object, own, numeric, MongoError, type Doc } from './values.js'
+import { check, clone, equal, object, own, numeric, MongoError, type Doc } from './values.js'
 import {
   administer,
   clusterCommands,
@@ -59,6 +69,7 @@ export interface ShardedClusterOptions extends Pick<
   | 'port'
   | 'tls'
   | 'compressors'
+  | 'requireApiVersion'
   | 'auth'
   | 'changeHistory'
   | 'maxBSONDepth'
@@ -78,6 +89,8 @@ export interface ShardedClusterOptions extends Pick<
 }
 
 const local = new Set([
+  'reIndex',
+  'listCommands',
   'getParameter',
   'ping',
   'getMore',
@@ -98,6 +111,7 @@ const reads = new Set([
   'listCollections',
   'listIndexes',
   'listDatabases',
+  'validateDBMetadata',
   'dbStats',
   'dbstats',
   'collStats',
@@ -177,6 +191,20 @@ function catalogQuery(cmd: Doc) {
 }
 
 function targets(c: ShardCatalog, cmd: Doc, names: string[]) {
+  const ids = operationTargets(c, cmd, names)
+  const body = object(cmd.explain) ? cmd.explain : cmd
+  if (body.collectionUUID == null || ids.length === names.length) return ids
+  // For a mismatch we need the name that now owns the UUID. Tracked
+  // collections have a placement, all other names live on the primary.
+  const owner = c.collections.find(
+    (r) => r._id.startsWith(cmd.$db + '.') && equal(r.uuid, body.collectionUUID),
+  )
+  if (owner && owner._id === cmd.$db + '.' + body[Object.keys(body)[0]]) return ids
+  const extra = owner?.chunks[0]?.shard ?? primary(c, cmd.$db)
+  return ids.includes(extra) ? ids : [...ids, extra]
+}
+
+function operationTargets(c: ShardCatalog, cmd: Doc, names: string[]) {
   const catalog = catalogQuery(cmd)
   if (catalog?.db) {
     const ids = new Set([primary(c, catalog.db)])
@@ -244,7 +272,8 @@ function localQuery(c: ShardCatalog, cmd: Doc, single: boolean) {
   if (!['find', 'count', 'distinct'].includes(op)) return
   const db = cmd.$db,
     coll = cmd[op]
-  if (!c.collections.some((r) => !r.unsplittable && r._id === db + '.' + coll)) return
+  const route = c.collections.find((r) => !r.unsplittable && r._id === db + '.' + coll)
+  if (!route || (cmd.collectionUUID != null && !equal(route.uuid, cmd.collectionUUID))) return
   const filter = op === 'find' ? cmd.filter : cmd.query
   if (!object(filter)) return
   const safe = new Set(['$eq', '$gt', '$gte', '$lt', '$lte', '$in', '$ne', '$nin', '$exists'])
@@ -269,6 +298,7 @@ function localQuery(c: ShardCatalog, cmd: Doc, single: boolean) {
     db,
     coll,
     filter: serialize(filter),
+    ...(cmd.apiStrict && { apiStrict: true }),
     ...(skip && { skip }),
     ...(limit > 0 && Number.isSafeInteger(limit) && { limit }),
   }
@@ -294,6 +324,7 @@ export async function openRouter(
     database,
     tls,
     compressors,
+    requireApiVersion,
     auth,
     changeHistory,
     maxBSONDepth,
@@ -368,6 +399,29 @@ export async function openRouter(
         return [id, reply.result as T]
       }),
     )
+  }
+  function* emptyCopyErrors(options: ValidateDBMetadataOptions) {
+    if (!options.apiParameters.strict || options.apiParameters.version !== '1') return
+    for (const route of storage.catalog.collections) {
+      if (!route.emptyCopies) continue
+      const ns = placementNamespace(route)
+      const dot = ns.indexOf('.')
+      if (options.db !== undefined && options.db !== ns.slice(0, dot)) continue
+      if (options.collection !== undefined && options.collection !== ns.slice(dot + 1)) continue
+      for (const copy of route.emptyCopies)
+        for (const name of copy.unstableIndexes ?? [])
+          yield { shard: copy.shard, ...indexError(ns, name) }
+    }
+  }
+  async function readMetadata(
+    options: ValidateDBMetadataOptions,
+    preference?: ShardReadPreference,
+  ) {
+    const parts = await databaseReports<ValidateDBMetadataResult>(
+      () => ({ kind: 'validateDBMetadata', options }),
+      preference,
+    )
+    return mergeMetadata(parts, emptyCopyErrors(options))
   }
   async function readDatabaseStats(
     db: string,
@@ -652,7 +706,8 @@ export async function openRouter(
       return { ...(await execute()), msg: 'isdbgrid' }
     if (storage.enter && (op === 'getMore' || op === 'balancerStatus'))
       await coordinated(async () => {}, catalogOnly)
-    if (local.has(op)) return execute()
+    // UUID targets are parsed and rejected by the router before shard selection.
+    if (local.has(op) || (uuidReads.has(op) && typeof cmd[op] !== 'string')) return execute()
     // The query statistics cache belongs to this router. Pipelines that
     // consult other collections still need a pinned generation.
     const inspect = op === 'explain' ? cmd.explain : cmd
@@ -798,6 +853,14 @@ export async function openRouter(
             )
           }
           const preference = readPreference(cmd)
+          if (op === 'validateDBMetadata' && cmd.autocommit !== false) {
+            Reflect.set(cmd, routedMetadata, async (options: ValidateDBMetadataOptions) => {
+              const result = await readMetadata(options, preference)
+              dispatched = true
+              return result
+            })
+            return execute()
+          }
           if (
             cmd.autocommit !== false &&
             (op === 'listDatabases' || op === 'dbStats' || op === 'dbstats')
@@ -896,9 +959,11 @@ export async function openRouter(
           const plannerOnly = cmd.verbosity === 'queryPlanner'
           const parts =
             stats &&
+            (body.collectionUUID == null || stats.stage) &&
             (await readStatistics(cmd.$db, body, stats, preference, explaining, plannerOnly))
           const metadataOnly =
-            (stats && !stats.stage) || ((ownership || stats) && independentTail(body))
+            body.collectionUUID == null &&
+            ((stats && !stats.stage) || ((ownership || stats) && independentTail(body)))
           const query = catalogQuery(cmd) ?? localQuery(catalog, cmd, selected.length === 1)
           const scan =
             op === 'find' &&
@@ -947,16 +1012,13 @@ export async function openRouter(
               return statisticsPlan(parts, body.pipeline, plannerOnly)
             const plan = result.queryPlanner
             if (plan?.winningPlan && selected.length) {
-              const stage = selected.length === 1 ? 'SINGLE_SHARD' : 'SHARD_MERGE'
-              if (
-                cmd.explain?.find &&
-                catalog.collections.some(
-                  (c) => !c.unsplittable && c._id === cmd.$db + '.' + cmd.explain.find,
-                )
-              ) {
-                const command = serialize({ body: cmd.explain, verbosity: cmd.verbosity })
-                const parts = await Promise.all(
-                  selected.map(async (shardName) => {
+              const explainShards = async (ids: string[], request: Doc) => {
+                const command = serialize({
+                  body: cmd.apiStrict ? { ...request, apiStrict: true } : request,
+                  verbosity: cmd.verbosity,
+                })
+                return Promise.all(
+                  ids.map(async (shardName) => {
                     const bytes = await hosts.get(shardName)!.call<Uint8Array>(
                       {
                         action: 'explain',
@@ -973,6 +1035,31 @@ export async function openRouter(
                     return { shardName, local }
                   }),
                 )
+              }
+              const innerOp = Object.keys(body)[0]
+              if (
+                op === 'explain' &&
+                ['update', 'delete', 'findAndModify', 'findandmodify'].includes(innerOp)
+              ) {
+                const entry = catalog.collections.find(
+                  (c) => c._id === cmd.$db + '.' + body[innerOp],
+                )
+                const owners = !entry
+                  ? [primary(catalog, cmd.$db)]
+                  : entry.buckets
+                    ? [entry.chunks[0].shard]
+                    : selected
+                // Keep the mounted generation pinned through the final shard request.
+                return await routedWritePlan(cmd.$db, body, entry, owners, result, explainShards)
+              }
+              const stage = selected.length === 1 ? 'SINGLE_SHARD' : 'SHARD_MERGE'
+              if (
+                cmd.explain?.find &&
+                catalog.collections.some(
+                  (c) => !c.unsplittable && c._id === cmd.$db + '.' + cmd.explain.find,
+                )
+              ) {
+                const parts = await explainShards(selected, cmd.explain)
                 plan.winningPlan = {
                   stage,
                   shards: parts.map(({ shardName, local }) => ({
@@ -1012,7 +1099,10 @@ export async function openRouter(
         },
         !snapshotRead(cmd)
           ? undefined
-          : (cmd.$db === 'config' && op !== 'dbStats' && op !== 'dbstats') ||
+          : (cmd.$db === 'config' &&
+                op !== 'dbStats' &&
+                op !== 'dbstats' &&
+                op !== 'validateDBMetadata') ||
               clusterCommands.has(op)
             ? catalogOnly
             : (catalog) => targets(catalog, cmd, names),
@@ -1041,6 +1131,7 @@ export async function openRouter(
             'dbStats',
             'dbstats',
             'listDatabases',
+            'validateDBMetadata',
           ].includes(op)
         )
           throw error
@@ -1098,6 +1189,7 @@ export async function openRouter(
         database,
         tls,
         compressors,
+        requireApiVersion,
         auth,
         transactions: true,
         retryWrites: false,
@@ -1237,6 +1329,8 @@ export async function openRouter(
     return {
       runBalancerRound,
       listDatabases,
+      validateDBMetadata: (options: ValidateDBMetadataOptions) =>
+        coordinated(() => readMetadata(metadataOptions(options)), allShards),
       dbStats: (db: string, options: DatabaseStatsOptions = {}) =>
         coordinated(() => readDatabaseStats(db, options), allShards),
       shardedDataDistribution: () => coordinated(() => readDistribution(), allShards),

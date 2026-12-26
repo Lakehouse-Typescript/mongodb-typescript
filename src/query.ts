@@ -18,18 +18,97 @@ function literal(arg: any, vars: Doc): (v: any) => boolean {
 function some(fn: (v: any) => boolean): Predicate {
   return (xs, fixed) => xs.some((v) => fn(v) || (Array.isArray(v) && !fixed?.has(v) && v.some(fn)))
 }
-export function element(arg: any, vars: Doc = {}): (v: any) => boolean {
-  check(object(arg), 'Expected object in $elemMatch')
-  if (
-    Object.keys(arg).some((k) => k.startsWith('$') && !['$and', '$or', '$nor', '$expr'].includes(k))
-  ) {
-    const test = condition(arg, vars)
+// $all accepts literal values and regular expressions, or a list of
+// $elemMatch documents. MongoDB checks the first field of each document.
+const pathOperators = new Set([
+  '$eq',
+  '$ne',
+  '$gt',
+  '$gte',
+  '$lt',
+  '$lte',
+  '$in',
+  '$nin',
+  '$all',
+  '$size',
+  '$exists',
+  '$type',
+  '$mod',
+  '$regex',
+  '$options',
+  '$elemMatch',
+  '$near',
+  '$nearSphere',
+  '$geoNear',
+  '$geoWithin',
+  '$within',
+  '$geoIntersects',
+  '$bitsAllSet',
+  '$bitsAnySet',
+  '$bitsAllClear',
+  '$bitsAnyClear',
+  '$_internalExprEq',
+  '$_internalExprGt',
+  '$_internalExprGte',
+  '$_internalExprLt',
+  '$_internalExprLte',
+])
+export function allClauses(arg: any): any[] {
+  check(Array.isArray(arg), '$all needs an array', 2)
+  const elements = object(arg[0]) && Object.keys(arg[0])[0] === '$elemMatch'
+  return arg.map((v) => {
+    const first = object(v) ? Object.keys(v)[0] : undefined
+    if (elements) {
+      check(first === '$elemMatch', '$all/$elemMatch has to be consistent', 2)
+      return { $elemMatch: v.$elemMatch }
+    }
+    check(!first || !pathOperators.has(first), 'no $ expressions in $all', 2)
+    return isRegex(v) ? v : { $eq: v }
+  })
+}
+
+export function valueElement(arg: Doc) {
+  const first = Object.keys(arg)[0]
+  return (
+    first?.startsWith('$') &&
+    ![
+      '$and',
+      '$or',
+      '$nor',
+      '$expr',
+      '$where',
+      '$text',
+      '$jsonSchema',
+      '$comment',
+      '$sampleRate',
+    ].includes(first)
+  )
+}
+// A literal $pull value compares with the whole element. A path operator
+// applies standard query traversal, while a document query only sees objects.
+export function pullPredicate(arg: any, vars: Doc) {
+  if (isRegex(arg) || (object(arg) && pathOperators.has(Object.keys(arg)[0]))) {
+    const match = condition(arg, vars, true)
+    return (value: any) => match([value])
+  }
+  if (object(arg)) {
+    const match = compile(arg, vars, undefined, false, 'pull')
+    return (value: any) => object(value) && match(value)
+  }
+  return (value: any) => cmp(value, arg, vars) === 0
+}
+
+export function element(arg: any, vars: Doc = {}, restricted = false): (v: any) => boolean {
+  check(object(arg), '$elemMatch needs an Object', 2)
+  if (valueElement(arg)) {
+    const test = condition(arg, vars, restricted)
     return (x) => test([x], Array.isArray(x) ? new Set([x]) : undefined)
   }
-  const match = compile(arg, vars)
-  return (x) => object(x) && match(x)
+  const match = compile(arg, vars, undefined, false, restricted ? 'restrictedElement' : 'element')
+  // In object form an embedded BSON array exposes its numbered fields.
+  return (x) => (Array.isArray(x) ? match({ ...x }) : object(x) && match(x))
 }
-export function condition(query: any, vars: Doc = {}): Predicate {
+export function condition(query: any, vars: Doc = {}, restricted = false): Predicate {
   if (!object(query) || !Object.keys(query).some((k) => k.startsWith('$')))
     return some(literal(query, vars))
   const tests = Object.entries(query).map(([op, arg]): Predicate => {
@@ -92,7 +171,7 @@ export function condition(query: any, vars: Doc = {}): Predicate {
         return () => true
       case '$not': {
         check(isRegex(arg) || (object(arg) && Object.keys(arg).length), 'Invalid $not')
-        const test = condition(arg, vars)
+        const test = condition(arg, vars, restricted)
         return (xs, fixed) => !test(xs, fixed)
       }
       case '$size': {
@@ -107,12 +186,11 @@ export function condition(query: any, vars: Doc = {}): Predicate {
       case '$bitsAnyClear':
         return some(bitPredicate(op, arg))
       case '$elemMatch': {
-        const test = element(arg, vars)
+        const test = element(arg, vars, restricted)
         return (xs) => xs.some((v) => Array.isArray(v) && v.some(test))
       }
       case '$all': {
-        check(Array.isArray(arg), 'Invalid $all')
-        const clauses = arg.map((x) => condition(x, vars))
+        const clauses = allClauses(arg).map((x) => condition(x, vars, restricted))
         return (xs, fixed) => clauses.length > 0 && clauses.every((fn) => fn(xs, fixed))
       }
       default:
@@ -126,9 +204,19 @@ export function compile(
   vars: Doc = {},
   text?: (doc: Doc) => boolean,
   optimize = false,
+  context?: 'element' | 'arrayFilter' | 'pull' | 'restrictedElement',
 ): (doc: Doc) => boolean {
   check(object(filter), 'Filter must be a document')
+  const restricted = context !== undefined && context !== 'element'
+  const inElement = context === 'element' || context === 'restrictedElement'
   const clauses = Object.entries(filter).map(([path, arg]): ((d: Doc) => boolean) => {
+    if (restricted && (path === '$jsonSchema' || (path === '$expr' && !inElement)))
+      fail(224, path + ' is not allowed in this context')
+    if (
+      (context && ['$expr', '$where', '$text'].includes(path)) ||
+      (inElement && path === '$sampleRate')
+    )
+      fail(2, path + ' can only be applied to the top-level document')
     switch (path) {
       case '$text':
         check(text, 'Text search must use a text index')
@@ -150,7 +238,7 @@ export function compile(
       case '$or':
       case '$nor': {
         check(Array.isArray(arg) && arg.length > 0, path + ' requires a non-empty array')
-        const group = arg.map((x) => compile(x, vars, text, optimize))
+        const group = arg.map((x) => compile(x, vars, text, optimize, context))
         return (d) =>
           path === '$and'
             ? group.every((fn) => fn(d))
@@ -158,12 +246,13 @@ export function compile(
       }
       default: {
         check(!path.startsWith('$'), 'Unknown top level operator ' + path)
-        check(pathParts(path).length <= storageDepth(vars), 'FieldPath is too long', 5729100)
-        const fn = condition(arg, vars)
-        if (!/\.\d+(?:\.|$)/.test(path)) return (d) => fn(values(d, path))
+        const parts = context ? path.split('.') : pathParts(path)
+        check(parts.length <= storageDepth(vars), 'FieldPath is too long', 5729100)
+        const fn = condition(arg, vars, restricted)
+        if (!/\.\d+(?:\.|$)/.test(path)) return (d) => fn(values(d, parts))
         return (d) => {
           const fixed = new Set<any[]>()
-          return fn(values(d, path, fixed), fixed)
+          return fn(values(d, parts, fixed), fixed)
         }
       }
     }

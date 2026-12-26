@@ -53,6 +53,71 @@ Inclusion projections keep selected fields in source order and append computed f
 
 For an order with several lines, use `orders.find({ "lines.sku": "A1" }).project({ "lines.$": 1 })` to return the first matching line. Use `{ lines: { $elemMatch: { qty: { $gte: 3 } } } }` in the projection for a separate selection condition. A find projection of `{ lines: { $slice: 2 } }` limits the array to its first two entries and keeps the other fields.
 
+The positional `$` in a find projection or update uses one array position per matching document. To select the first line that satisfies several conditions together, use `{ lines: { $elemMatch: { sku: "A1", qty: { $gte: 3 } } } }` as the filter. The same filter works with `{ $inc: { "lines.$.qty": 1 } }` in an update.
+
+When a query matches several arrays, MongoDB can use a position from one array in another. An update can extend the target array, while a projection reports error 51247 if the position is out of range. For independent selections, use a projection with `$elemMatch` or update with `$[line]` and `arrayFilters`.
+
+### Update a counter and record the time
+
+Use `$inc` to count each visit and `$currentDate` to record when it happened. The date stores wall-clock time in milliseconds. The BSON timestamp also carries an increment that orders writes within the same second.
+
+```ts
+await pages.updateOne(
+  { _id: pageId },
+  {
+    $inc: { visits: 1 },
+    $currentDate: { lastVisit: true, revision: { $type: "timestamp" } }
+  },
+  { upsert: true }
+)
+```
+
+A new page starts with one visit. When a 32-bit counter grows beyond its range, the engine promotes it to a BSON Long. For an existing Decimal128 value, an increment of zero preserves its stored precision. Each timestamp field receives its own value, including fields in the same update.
+
+### Store an empty BSON timestamp
+
+On inserts and replacements, the engine fills a top-level `new Timestamp(0n)` with the next logical timestamp. Use `bypassEmptyTsReplacement: true` to store the zero value literally.
+
+```ts
+import { Timestamp } from "@lakehouse-typescript/mongodb-typescript"
+
+await pages.insertOne(
+  { _id: pageId, revision: new Timestamp(0n) },
+  { bypassEmptyTsReplacement: true }
+)
+```
+
+The option also applies to replacement upserts and bulk writes. The engine preserves zero timestamps in `_id`, nested documents, arrays, time-series measurements, and values assigned by `$set` or an update pipeline. For a wire command, set the option on the command itself. It is available outside strict Stable API v1.
+
+### Update selected array elements
+
+Use `$[]` to visit every element and `$[line]` to select elements with a named filter. This update adds one to the quantity of each matching line in every shipment.
+
+```ts
+await orders.updateOne(
+  { _id: orderId },
+  { $inc: { "shipments.$[].lines.$[line].qty": 1 } },
+  { arrayFilters: [{ "line.sku": "A1", "line.qty": { $lt: 5 } }] }
+)
+```
+
+Each filter sees the original document. When two filters select the same element, their updates can change separate fields. Overlapping assignments to the same field produce error 40 and leave that document unchanged. For an upsert, use an exact array equality in the query to supply the initial elements.
+
+### Add, order, and remove array values
+
+Use `$push` with `$each`, `$sort`, and `$slice` to keep the three highest scores. MongoDB inserts the new entries, sorts the array, and then takes the requested slice.
+
+```ts
+await players.updateOne(
+  { _id: playerId },
+  { $push: { scores: { $each: [81, 95], $sort: -1, $slice: 3 } } }
+)
+```
+
+Use `$addToSet: { tags: { $each: ["sale", "new"] } }` to append distinct tags in input order. Place `$each` first in the `$addToSet` argument. A document with a different first field is a literal value.
+
+For `a: [1, [1, 2], 3]`, the literal update `{ $pull: { a: 1 } }` leaves `[[1, 2], 3]`. The query form `{ $pull: { a: { $eq: 1 } } }` also matches the nested array containing `1` and leaves `[3]`. Use `$pullAll` to remove a list of exact values.
+
 ### Return a document and its write result
 
 `findOneAndUpdate`, `findOneAndReplace` and `findOneAndDelete` return the previous document by default. Set `includeResultMetadata: true` to get a `ModifyResult` with the document in `value`. For updates and replacements, `returnDocument: "after"` selects the new document.
@@ -103,6 +168,8 @@ const preview = await db.command({
 })
 console.log(preview.executionStats.executionStages)
 ```
+
+On a sharded cluster, read the counts for each shard from `preview.executionStats.executionStages.shards`. Each entry includes the shard name and its own `executionStages`. For example, `entry.executionStages.nWouldModify` gives the update count for that shard. When a single write searches multiple shards for a candidate, `preview.executionStats.inputStage` describes that search.
 
 ### Update fields with a pipeline
 
@@ -721,6 +788,8 @@ const popular = await orders.aggregate([
 
 The planner uses copy-on-write AVL trees for equality lookups, compound prefixes, ranges, and ordered scans in both directions. It can combine indexes for `$or` branches and deduplicates matching records before applying a limit. It checks whether a query satisfies a partial index filter before choosing that index.
 
+For a query such as `{ 'a.0.x': { $in: [null, 2] } }`, the access plan can change which documents match in MongoDB 8.0.12. An index on `a.0.x` uses the element at position `0`. A collection scan also checks object fields named `0` inside the array, where a missing field can satisfy the null branch. A count that uses only index keys can also differ from a `find()` that checks each document. To apply collection-scan matching consistently, pass `{ hint: { $natural: 1 } }` to reads, counts, updates, and deletes.
+
 An indexed `$expr` comparison can use a literal, a command variable or a constant calculation on either side of `$eq`, `$gt`, `$gte`, `$lt` or `$lte`. Expression comparisons use BSON type order across the interval. For example, a string sorts above a number. Ordinary field comparisons use type brackets. The planner intersects `$and` ranges and combines overlapping `$or` ranges, then checks the original expression against each candidate document. This final check distinguishes a missing value from an explicit `null` even when they share an index key.
 
 Use `min()` and `max()` with an index hint to read a half-open interval. List every index field in key order. The scan starts at the lower bound and stops before the upper bound. For a descending field, larger values come first.
@@ -859,6 +928,21 @@ const stats = await orders.find(filter).hint("line").explain("executionStats")
 console.log(stats.totalKeysExamined, stats.totalDocsExamined, stats.multiKeyPaths)
 console.log(await orders.validate())
 ```
+
+Use `$all` with a separate `$elemMatch` for each requirement when different lines can satisfy them. This query finds orders with at least three units of A on one line and at least one unit of B on another.
+
+```ts
+const bundles = await orders.find({
+  lines: {
+    $all: [
+      { $elemMatch: { sku: "A", qty: { $gte: 3 } } },
+      { $elemMatch: { sku: "B", qty: { $gte: 1 } } }
+    ]
+  }
+}).toArray()
+```
+
+For nested arrays, place `$elemMatch` on the array whose elements must satisfy all conditions. For example, `{ "shipments.lines": { $elemMatch: { sku: "A", qty: 3 } } }` lets a compound index on `shipments.lines.sku` and `shipments.lines.qty` use both values together. A separate outer `$elemMatch` on `shipments` can also require a carrier on that shipment. Use `explain("executionStats")` to inspect the index bounds and the number of documents each form examines.
 
 Use `.sort({ createdAt: -1, _id: 1 })` for a stable order with a unique tie breaker. A query with no explicit sort follows its chosen scan. Use `.hint({ $natural: 1 })` for forward record order. An explicit sparse or partial index hint limits results to records in that index.
 
@@ -1003,6 +1087,36 @@ const checkpoint = await client.db("shop").command({ validate: "orders", backgro
 console.log(checkpoint.readTimestamp, checkpoint.nrecords)
 ```
 
+### Rebuild collection indexes
+
+Use `reIndex()` on an embedded collection to rebuild all its indexes from the stored documents. Schedule the operation when writes can wait. Each index scans the collection, and both generations of the index trees occupy memory until the new catalog is published and earlier readers finish.
+
+```ts
+const orders = db.collection("orders")
+const result = await orders.reIndex()
+console.log(result.nIndexesWas, result.nIndexes)
+console.log(result.indexes.map(index => index.name))
+```
+
+The rebuild publishes every replacement together and keeps the collection UUID. A failed build or save leaves the previous indexes available. A successful rebuild resets index usage counters and clears cached plans. Clustered collections retain their primary storage and rebuild their secondary indexes. For a time series named `readings`, use `db.collection("system.buckets.readings").reIndex()`.
+
+Pass `maxTimeMS` to set a deadline. Embedded callers can also pass an `AbortSignal`. Use a comment to find the operation with `currentOp` and cancel it with `killOp`. Cancellation covers time in the write queue and the index scan. Once storage starts saving, the operation returns the outcome of that save.
+
+```ts
+const controller = new AbortController()
+const rebuild = orders.reIndex({
+  signal: controller.signal,
+  maxTimeMS: 30_000,
+  comment: "orders maintenance"
+})
+// A cancel button can call controller.abort() while the rebuild runs.
+await rebuild
+```
+
+On a standalone server, send `await db.command({ reIndex: "orders" })` with the Node.js driver. The `reIndex` privilege allows maintenance on a chosen collection. Open a fresh query after rebuilding an index used by an active cursor. MongoDB reports code 175 (`QueryPlanKilled`) when that cursor requests another batch.
+
+Run `npm run test:reindex` to compare the local server with MongoDB 8.0. Add `-- --auth`, `-- --replica-set` or `-- --sharded` to check privileges and command availability.
+
 ### Compare database contents
 
 Use `dbHash()` to compare a database with a restored copy. Each call reads one committed version, including when another write finishes during the scan. Pass collection names to limit the work. An omitted or empty list selects all eligible collections.
@@ -1131,6 +1245,49 @@ for (const row of inventory) console.log(row.ns, row.type, row.shards)
 Each entry includes the namespace, database, collection metadata and `sharded` flag. Sharded entries also include the shard key. Request `shards` for the current owners, `tracked` for routing catalog membership and `balancingConfiguration` for the balancing and migration settings, automatic merging and chunk size in MiB. Standalone databases report `[null]` for the owner list.
 
 Run the stage first in a database pipeline outside a transaction. Database listings use the `listCollections` privilege on that database. On `admin`, use the cluster-level `listClusterCatalog` privilege, included in `clusterMonitor`. A router reads collection metadata and placement from the same committed revision. Filters, projections, grouping and sorting can run with metadata alone.
+
+### Protect an operation with a collection UUID
+
+Use the UUID from `listCollections()` when a job must act on the same physical collection it inspected earlier. A rename within the database keeps its UUID. A collection created later under the original name receives a fresh UUID.
+
+```js
+const items = db.collection("items")
+const entry = await db.listCollections({ name: "items" }).next()
+if (entry?.info.uuid) {
+  const guard = { collectionUUID: entry.info.uuid }
+  const rows = await items.find({ ready: true }, guard).toArray()
+  await items.updateMany({ ready: true }, { $set: { checked: true } }, guard)
+  console.log(rows.length)
+}
+```
+
+Each operation checks the UUID in its own read snapshot or write queue. A mismatch raises code 361 (`CollectionUUIDMismatch`). The embedded error's `details.actualCollection` gives the new name in the same database, or `null` when the UUID is absent. A snapshot session continues to see the identity in its pinned catalog. Use a transaction when the documents must also stay consistent across steps.
+
+Pass the same option to embedded finds, aggregation pipelines, `countDocuments()`, inserts, updates, replacements, deletes, find-and-modify methods, index creation and removal, `modifyCollection()` and drops. Collection bulk writes take one guard for the whole batch. For `EmbeddedClient.bulkWrite()`, set `collectionUUID` on each model that needs a check.
+
+With the Node.js driver, send `collectionUUID` in a command such as `db.command({ find: "items", filter: {}, collectionUUID })`. For the `bulkWrite` command it belongs in each relevant `nsInfo` entry. Inspect the write errors in batch replies. Use a client that permits commands outside strict Stable API v1 for these checks.
+
+Run `npm run test:collection-uuid` and `npm run test:collection-uuid -- --sharded` to compare command results with MongoDB 8.0.
+
+### Follow a collection across renames
+
+Use `collectionByUUID()` to keep reading the same physical collection after a rename within a database. The handle supports finds, counts, distinct values, query plans and index listings. It resolves the UUID when a read starts, so a lazy cursor created before a rename can open under the new name.
+
+```js
+const entry = await db.listCollections({ name: "items" }).next()
+if (entry?.info.uuid) {
+  const reader = db.collectionByUUID(entry.info.uuid)
+  await db.collection("items").rename("archive")
+  const rows = await reader.find({ ready: true }).toArray()
+  console.log(rows.length)
+}
+```
+
+A new collection named `items` gets its own UUID. If the original is dropped, a fresh read returns code 26 (`NamespaceNotFound`). Use `session.collectionByUUID(id)` in a snapshot session to keep reading the catalog and documents from the same point in time. A time series exposes its physical UUID through the `system.buckets.` collection.
+
+With the Node.js driver on a direct connection, use `db.command({ find: id, filter: { ready: true } })`. The `count`, `distinct` and `listIndexes` commands also accept a BSON UUID. For `getMore`, use the collection name from the returned cursor namespace. With authorization enabled, grant `useUUID` on the cluster and `find` or `listIndexes` on the resolved collection. Use collection names through a sharded router.
+
+Run `npm run test:read-by-uuid` to compare these commands with MongoDB 8.0. Add `-- --auth` for role checks or `-- --sharded` for router behavior.
 
 ### Rename or move a collection
 
@@ -1882,6 +2039,62 @@ node dist/cli.js --port 0 --database shop --client-path ./shop.client --transact
 The equivalent API is `await startServer({ database: "shop", clientPath: "./shop.client", transactions: true })`. Use the same `session` for each operation inside `session.withTransaction()`, including `client.bulkWrite()`. The server saves all participating databases and their change events together.
 
 Use `{ client }` to share an open embedded client with the server. For one named database, use `{ db }`, `{ path: "./shop.db" }` or the CLI option `--path ./shop.db`. The caller retains ownership of a supplied database or client after server shutdown.
+
+### Stable API version 1
+
+Use the driver's `serverApi` option to send version 1 with every command, including the handshake, cursor batches and transaction commands. Set `requireApiVersion: true` on a local listener or pass `--require-api-version` to the CLI to require versioned clients. The default accepts both versioned and unversioned clients.
+
+```js
+import { MongoClient, ServerApiVersion } from "mongodb"
+import { startServer } from "@lakehouse-typescript/mongodb-typescript/server"
+
+const server = await startServer({ database: "shop", requireApiVersion: true })
+const client = new MongoClient(server.uri, {
+  appName: "inventory",
+  serverApi: { version: ServerApiVersion.v1, strict: true, deprecationErrors: true }
+})
+try {
+  const items = client.db().collection("items")
+  await items.insertMany([{ sku: "A1" }, { sku: "B2" }])
+  console.log(await items.find().sort({ sku: 1 }).batchSize(1).toArray())
+} finally {
+  await client.close()
+  await server.close()
+}
+```
+
+Strict mode checks command membership, command options and aggregation stages. Keep all three API settings consistent across batches and throughout a transaction. A client using `serverApi: { version: "1" }` can also use administrative commands. Run `db.command({ listCommands: 1 })` to inspect each command’s `apiVersions`, authentication and secondary-read settings. Run `db.command({ serverStatus: 1 })` on `admin` to see API usage by application under `metrics.apiVersions`.
+
+Use `npm run test:stable-api` for replica set comparisons with MongoDB 8.0 and `npm run test:stable-api -- --sharded` for router comparisons.
+
+### Check stored definitions against the Stable API
+
+Before switching an application to strict mode, run `validateDBMetadata` to check the indexes and views it uses. The check reads the committed catalog and leaves the definitions and documents intact.
+
+```js
+import { EmbeddedClient } from "@lakehouse-typescript/mongodb-typescript"
+
+const client = new EmbeddedClient()
+try {
+  const db = client.db("shop")
+  await db.collection("items").createIndex({ sku: 1 }, { sparse: true })
+  const apiParameters = { version: "1", strict: true }
+  const report = await db.validateDBMetadata({ apiParameters })
+  for (const error of report.apiVersionErrors) {
+    console.log(error.ns, error.errmsg)
+  }
+} finally {
+  await client.close()
+}
+```
+
+The example reports the sparse index on `shop.items`. Strict version 1 queries use plans that exclude sparse and text indexes. Writes keep those indexes up to date for other clients. A view with an incompatible expression can add an entry to `apiVersionErrors`. A stage such as `$fill` raises an `APIStrictError` for the command.
+
+A database handle checks its own collections. A client or sharded cluster checks all databases by default. Supply `db`, `collection`, or both to narrow the scope. Sharded reports identify each shard that stores the definition. If `hasMoreErrors` is true, repeat the check with a narrower scope to see more results.
+
+Through the driver, use `db.command({ validateDBMetadata: 1, apiParameters: { version: "1", strict: true }, db: "shop" })` from an administrative client with the `validate` privilege on the selected database. The nested `apiParameters` choose the rules for the check. The driver's own `serverApi` settings apply to the command itself.
+
+Run `npm run test:api-metadata` and `npm run test:api-metadata -- --sharded` for comparisons with MongoDB 8.0.
 
 ### Wire compression
 
@@ -2829,6 +3042,7 @@ npm run test:parity
 npm run test:windows
 npm run test:densify
 npm run test:projection
+npm run test:positional
 npm run test:transforms
 npm run test:math
 npm run test:schema
@@ -2837,6 +3051,12 @@ npm run test:timeseries
 npm run test:columns
 npm run test:capped
 npm run test:arrays
+npm run test:array-predicates
+npm run test:array-updates
+npm run test:array-modifiers
+npm run test:numeric-updates
+npm run test:empty-timestamps
+npm run test:empty-timestamps -- --sharded
 npm run test:bitwise
 npm run test:strings
 npm run test:dates
@@ -2948,7 +3168,13 @@ The sort ties runner compares exact document order with MongoDB 8.0.12 on Linux 
 
 The sorted merge runner compares embedded and driver results with MongoDB 8.0.12. It checks BSON output, per-scan direction and counts, duplicates, the 200-scan boundary, and document reads for paginated queries.
 
-The index suite compares results, key counts, multikey paths, ordering, and errors with MongoDB. It reports plan-dependent reference differences separately. For a numeric path such as `a.0.x` with `$in: [null, 2]`, MongoDB 8.0.12 can produce different results for an index scan and a full scan. Automatic planning here preserves the full-scan result. The local scan suite independently checks indexed queries against full scans.
+The array modifier suite compares stored BSON bytes, write counts, and error codes with MongoDB 8.0.12 for `$push`, `$addToSet`, `$pull`, `$pullAll`, and `$pop`. It includes collated membership, nested arrays, typed numbers, and queries that match zero documents.
+
+The array update suite checks nested filters, overlapping paths, collation, literal field names, and upserts against MongoDB 8.0.12. It compares results, error codes, and the stored documents after each operation.
+
+The array predicate suite compares the embedded API and the local server with MongoDB 8.0.12 for `$all`, `$elemMatch`, literal arrays, regular expressions, validation errors, write targets, and compound index scans in both directions.
+
+The index suite compares automatic and hinted reads, counts, write targets, key counts, multikey paths, ordering, and errors with MongoDB. The local scan suite checks indexed queries against full scans and computes positional key constraints directly from the test documents.
 
 The group runner compares scalar and array group keys, index scans, ranked selections, fixed and automatic buckets, the 13 rounding series, BSON result types, collation, decimal arithmetic, and error codes. A second pass checks 100,000 seeded documents against independent sums, rankings, and sorted bucket boundaries.
 
@@ -3029,6 +3255,8 @@ The string runner compares BSON results and error codes for Unicode offsets, tri
 The bitwise runner checks signed integers, binary masks, sparse bit positions, indexed queries, update counts, and BSON result types. It also compares numeric predicates and size expressions.
 
 The array runner compares BSON bytes and error codes across both APIs for array operations, sets, nested variables, field access, and object conversion. It includes mixed numeric types, collations, and generated arrays.
+
+The positional runner compares find projections, updates, returned images, and stored documents across MongoDB 8.0.12, the embedded engine, and the official driver. It covers logical conditions, numbered paths, multiple arrays, collation, index hints, and error codes.
 
 The projection runner compares BSON bytes for find and aggregation projections, including key order, nested arrays, computed fields, slices, and positional selections. It checks server error codes for conflicting projections.
 

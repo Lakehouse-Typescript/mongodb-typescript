@@ -172,8 +172,7 @@ export function keyMatcher(
       if (
         i < 0 ||
         (pattern.wide && pattern.wildcard !== undefined && i === pattern.wildcard + 1) ||
-        i === pattern.hashed ||
-        (key !== distinctField && pattern.parts[i].some(arrayIndex))
+        i === pattern.hashed
       )
         return false
       const roots = multiKeyPaths[i]
@@ -186,11 +185,14 @@ export function keyMatcher(
           (object(clause) &&
             Object.keys(clause).length === 1 &&
             (clause.$eq === null ||
+              clause.$gte === null ||
+              clause.$lte === null ||
               (Array.isArray(clause.$in) &&
                 clause.$in.includes(null) &&
                 clause.$in.every(
                   (v: any) => v !== undefined && !Array.isArray(v) && !isRegex(v),
                 )))))
+      if (!nullEquality && key !== distinctField && pattern.parts[i].some(arrayIndex)) return false
       if (!nullEquality && !usable(clause, !!roots.length)) return false
       // Two predicates under a shared array may match different elements.
       for (const root of roots) {

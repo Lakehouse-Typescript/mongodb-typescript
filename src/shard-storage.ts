@@ -224,7 +224,14 @@ export async function openShards(
   async function mount(
     selected: string[],
     query?:
-      | { db: string; coll: string; filter: Uint8Array; limit?: number; skip?: number }
+      | {
+          db: string
+          coll: string
+          filter: Uint8Array
+          apiStrict?: boolean
+          limit?: number
+          skip?: number
+        }
       | { catalog: true; db?: string },
     preference?: ShardReadPreference,
     scan?: ShardScan,

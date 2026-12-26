@@ -1,3 +1,4 @@
+import { expectUUID, type CollectionIdentity } from './collection-uuid.js'
 import {
   distributionStage,
   distributionSource,
@@ -63,7 +64,7 @@ import { Cursor, FindReader } from './cursor.js'
 import type { Access } from './database.js'
 import { streamOptions, type Mutation } from './changes.js'
 import { select, type Plan, type State, type Table } from './indexes.js'
-import { variables, cmp, type QueryOptions } from './options.js'
+import { timestampSource, variables, cmp, type QueryOptions } from './options.js'
 import { windowSort } from './window.js'
 import {
   countField,
@@ -545,7 +546,7 @@ function unionInput(step: Doc, vars: Doc, context: StatsContext) {
   return (state: State) => pipeline([], [step], makeLookup(state, vars, context), vars)
 }
 
-export interface AggregateOptions extends QueryOptions {
+export interface AggregateOptions extends QueryOptions, CollectionIdentity {
   [mountedDatabase]?: string
   [catalogRoots]?: () => CatalogRoots
   [catalogRouting]?: CatalogRouting
@@ -569,6 +570,14 @@ export function aggregate<R extends Doc>(
     'Expected a boolean allowDiskUse',
     14,
   )
+  if (options.collectionUUID != null) {
+    check(
+      !object(stages[0]) || !Object.hasOwn(stages[0], '$changeStream'),
+      'collectionUUID is not supported for a change stream',
+      4928900,
+    )
+    check(source, 'collectionUUID is not supported for a collectionless aggregation', 4928901)
+  }
   if (object(stages[0]) && Object.hasOwn(stages[0], '$changeStream')) {
     return new Cursor<R>(
       {
@@ -720,6 +729,8 @@ export function aggregate<R extends Doc>(
       // Subsequent joins still resolve against admin's own namespace.
       const mountedRoots = catalog && base[catalogRoots]?.()
       if (mountedRoots) state = mountedRoots.get('admin') ?? new Map()
+      if (source && base.collectionUUID != null)
+        expectUUID(state, { db: context.db, coll: source }, base.collectionUUID)
       const lookupPlan = lookupState(state, stages, context.db, policy)
       const settings = withPolicy(base, lookupPlan.policy)
       const foreign = lookupPlan.foreign
@@ -728,7 +739,14 @@ export function aggregate<R extends Doc>(
       const vars = variables(settings, table?.options.collation, access.constants())
       setupSort(vars, explain, plannerOnly)
       const writer =
-        write && outputWriter(write, destination!, vars, settings.bypassDocumentValidation)
+        write &&
+        outputWriter(
+          write,
+          destination!,
+          vars,
+          settings.bypassDocumentValidation,
+          timestampSource(clock),
+        )
       const lookup = makeLookup(foreign, vars, context)
       lookup.plannerOnly = plannerOnly
       let steps = write ? stages.slice(0, -1) : stages

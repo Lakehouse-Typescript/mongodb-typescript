@@ -85,6 +85,7 @@ async function main() {
       port: { type: 'string', default: '27017' },
       database: { type: 'string', default: 'test' },
       path: { type: 'string' },
+      'require-api-version': { type: 'boolean' },
       'network-message-compressors': { type: 'string' },
       'auth-file': { type: 'string' },
       'auth-store': { type: 'string' },
@@ -119,7 +120,7 @@ async function main() {
   })
   if (values.help) {
     console.log(
-      `Usage: ${cliName} [--database test] [--host 127.0.0.1|::1] [--port 27017] [--path ./data.db | --client-path ./client.db] [--network-message-compressors snappy,zlib,zstd|disabled] [--auth-file ./users.json] [--auth-store ./accounts.bson] [--tls-certificate-key-file ./server.pem] [--tls-ca-file ./ca.pem] [--tls-passphrase-file ./passphrase] [--tls-allow-connections-without-certificates] [--incremental | --no-incremental] [--checkpoint-interval 64] [--transactions] [--no-retry-writes] [--replica-set rs0 --members 3 --fixed-primary --replica-directory ./members] [--ttl-interval-ms 60000] [--pipeline-length-limit 1000] [--max-bson-depth 200]`,
+      `Usage: ${cliName} [--database test] [--host 127.0.0.1|::1] [--port 27017] [--path ./data.db | --client-path ./client.db] [--require-api-version] [--network-message-compressors snappy,zlib,zstd|disabled] [--auth-file ./users.json] [--auth-store ./accounts.bson] [--tls-certificate-key-file ./server.pem] [--tls-ca-file ./ca.pem] [--tls-passphrase-file ./passphrase] [--tls-allow-connections-without-certificates] [--incremental | --no-incremental] [--checkpoint-interval 64] [--transactions] [--no-retry-writes] [--replica-set rs0 --members 3 --fixed-primary --replica-directory ./members] [--ttl-interval-ms 60000] [--pipeline-length-limit 1000] [--max-bson-depth 200]`,
     )
     console.log(
       'Runs a loopback server. Set --auth-file for SCRAM or X.509 accounts. Use port 0 for an available port.',
@@ -233,6 +234,7 @@ async function main() {
       throw new Error('Choose either complete snapshots or incremental storage')
     const compression = values['network-message-compressors']
     const options: ServerOptions = {
+      requireApiVersion: values['require-api-version'],
       compressors:
         compression === 'disabled' ? [] : (compression?.split(',') as ServerOptions['compressors']),
       tls: await readTLS(

@@ -1,3 +1,5 @@
+import { writeErrorDetails } from './write-command.js'
+import { CollectionUUIDMismatch } from './collection-uuid.js'
 import type { RetryBatch } from './retry-writes.js'
 import {
   ClientBulkWriteError,
@@ -6,22 +8,37 @@ import {
   type ClientBulkResult,
 } from './client.js'
 import type { MongoDB } from './database.js'
-import type { Doc, MongoError } from './values.js'
+import { type Doc, MongoError } from './values.js'
 export async function bulkCommand(
   cmd: Doc,
   resolve: (name: string) => MongoDB,
   retry?: RetryBatch,
+  router = false,
 ) {
   const models = modelsFromCommand(cmd)
   let result: ClientBulkResult | undefined,
     errors = new Map<number, MongoError>()
   try {
+    const excluded = Object.hasOwn(cmd, 'bypassEmptyTsReplacement')
+      ? 'bulkWrite.bypassEmptyTsReplacement'
+      : cmd.nsInfo.some((ns: Doc) => ns.collectionUUID != null)
+        ? 'nsInfo.collectionUUID'
+        : undefined
+    if (cmd.apiStrict && excluded) {
+      const error = new MongoError(323, excluded + ' is outside API version 1')
+      if (!router) throw error
+      const count = cmd.ordered === false ? models.length : 1
+      throw new ClientBulkWriteError(
+        new Map(Array.from({ length: count }, (_, index) => [index, error])),
+      )
+    }
     result = await executeBulk(
       resolve,
       models,
       {
         ordered: cmd.ordered,
         bypassDocumentValidation: cmd.bypassDocumentValidation,
+        bypassEmptyTsReplacement: cmd.bypassEmptyTsReplacement,
         verboseResults: !cmd.errorsOnly,
         let: cmd.let,
       },
@@ -31,6 +48,9 @@ export async function bulkCommand(
     if (!(e instanceof ClientBulkWriteError)) throw e
     if (cmd.autocommit === false && e.code === 112) throw e
     errors = e.writeErrors
+    if (!router)
+      for (const error of errors.values())
+        if (error instanceof CollectionUUIDMismatch && error.timeSeries) throw error
     result = e.partialResult
   }
   const rows: Doc[] = []
@@ -41,10 +61,11 @@ export async function bulkCommand(
         idx,
         ok: 0,
         n: 0,
-        ...(retry && cmd.ops[idx].update != null && { nModified: 0 }),
+        ...((router || retry || error.code === 361) &&
+          cmd.ops[idx].update != null && { nModified: 0 }),
         code: error.code,
         errmsg: error.message,
-        ...error.details,
+        ...writeErrorDetails(error.code, error.details),
       })
       if (cmd.ordered !== false) break
     } else if (!cmd.errorsOnly) {
@@ -64,6 +85,7 @@ export async function bulkCommand(
   return {
     rows,
     counts: {
+      ...(router && { retriedStmtIds: [] }),
       nErrors: errors.size,
       nInserted: result?.insertedCount ?? 0,
       nMatched: result?.matchedCount ?? 0,

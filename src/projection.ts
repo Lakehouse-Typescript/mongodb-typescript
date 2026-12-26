@@ -1,13 +1,14 @@
 import { readMetadata } from './metadata.js'
 import { aggregationPath } from './aggregation-path.js'
 import { validateExpression, expression, truth } from './expressions.js'
-import { compile, condition, element } from './query.js'
-import { arrayIndex, check, clone, numeric, object, own, put, type Doc } from './values.js'
+import { positionalMatcher } from './positional.js'
+import { element } from './query.js'
+import { check, clone, numeric, object, own, put, type Doc } from './values.js'
 
 type Leaf =
   | { kind: 'include' | 'exclude' }
   | {
-      kind: 'computed' | 'meta' | 'slice' | 'element' | 'position'
+      kind: 'computed' | 'meta' | 'slice' | 'element'
       run: (value: any, doc: Doc) => any
     }
 interface Branch {
@@ -16,46 +17,6 @@ interface Branch {
   computed: boolean
 }
 const branch = (): Branch => ({ children: new Map(), computed: false })
-
-// A positional projection uses the array index selected by the query, before
-// the projection removes any of the fields used in that query.
-function positional(path: string, query: Doc, vars: Doc) {
-  const tests: ((item: any) => boolean)[] = []
-  function collect(filter: Doc) {
-    for (const [name, cond] of Object.entries(filter)) {
-      if (name === '$and') {
-        cond.forEach(collect)
-        continue
-      }
-      if (name !== path && !name.startsWith(path + '.')) continue
-      if (
-        object(cond) &&
-        Object.keys(cond).some((k) => ['$ne', '$nin', '$not', '$size'].includes(k))
-      )
-        continue
-      if (name === path) {
-        if (object(cond) && Object.hasOwn(cond, '$elemMatch'))
-          tests.push(element(cond.$elemMatch, vars))
-        else {
-          const match = condition(cond, vars)
-          tests.push((item) => match([item]))
-        }
-      } else {
-        const suffix = name.slice(path.length + 1)
-        if (arrayIndex(suffix.split('.')[0])) continue
-        const match = compile({ [suffix]: cond }, vars)
-        tests.push((item) => object(item) && match(item))
-      }
-    }
-  }
-  collect(query)
-  return (v: any) => {
-    if (!Array.isArray(v)) return v
-    const index = tests.length ? v.findIndex(tests.at(-1)!) : -1
-    check(index >= 0, 'No matching element for positional projection', 51246)
-    return [v[index]]
-  }
-}
 
 function findSlice(arg: any) {
   if (numeric(arg)) {
@@ -102,9 +63,9 @@ function projection(
   optimize = false,
 ) {
   const root = branch()
+  let positional: { parts: string[]; locate: ReturnType<typeof positionalMatcher> } | undefined
   let include: boolean | undefined,
     hasMeta = false,
-    hasPosition = false,
     hasElement = false,
     hasSlice = false
   function mode(on: boolean, computed = false) {
@@ -121,11 +82,11 @@ function projection(
       check(find, 'Positional projection requires find', 31324)
       check(flag, 'Invalid positional expression', 31271)
       check(truth(v), 'Positional projection requires inclusion', 31395)
-      check(!hasPosition, 'Multiple positional projections', 31276)
+      check(!positional, 'Multiple positional projections', 31276)
       check(!hasElement, 'Cannot combine positional projection with $elemMatch', 31256)
-      hasPosition = true
+      positional = { parts, locate: positionalMatcher(query, vars, true) }
       mode(true)
-      return { kind: 'position', run: positional(parts.join('.'), query, vars) }
+      return { kind: 'include' }
     }
     if (flag) {
       const on = truth(v)
@@ -139,7 +100,7 @@ function projection(
     }
     if (object(v) && Object.hasOwn(v, '$elemMatch')) {
       check(find, '$elemMatch is unavailable in an aggregation projection', 168)
-      check(!hasPosition, 'Cannot combine positional projection with $elemMatch', 31255)
+      check(!positional, 'Cannot combine positional projection with $elemMatch', 31255)
       check(object(v.$elemMatch), 'Expected $elemMatch object', 31274)
       check(parts.length === 1, 'Expected top-level $elemMatch', 31275)
       hasElement = true
@@ -191,7 +152,7 @@ function projection(
     }
   }
   parse(entries, [])
-  check(find !== 'after' || !hasPosition, 'Positional projection cannot return the new document')
+  check(find !== 'after' || !positional, 'Positional projection cannot return the new document')
   const id = root.children.get('_id')?.leaf?.kind
   include ??= id === 'include' || (!hasSlice && hasElement) || (!find && hasMeta)
   if (include && !root.children.has('_id')) {
@@ -228,7 +189,6 @@ function projection(
       } else if (action.kind === 'include') put(out, name, clone(value))
       else if (
         action.kind === 'slice' ||
-        action.kind === 'position' ||
         (!include && (action.kind === 'element' || action.kind === 'meta'))
       ) {
         const selected = action.run(value, doc)
@@ -251,5 +211,25 @@ function projection(
       }
     return out
   }
-  return (doc: Doc): Doc => project(root, doc, doc)
+  if (!positional) return (doc: Doc): Doc => project(root, doc, doc)
+  const { parts, locate } = positional
+  return (doc: Doc): Doc => {
+    const out = project(root, doc, doc)
+    // Apply the position from the original document to the first array
+    // encountered along the projected path, after inclusion has run.
+    let parent = out
+    for (const key of parts) {
+      const value = own(parent, key)
+      if (Array.isArray(value)) {
+        const index = locate(doc)
+        check(index !== undefined, 'No matching element for positional projection', 51246)
+        check(index < value.length, 'Positional projection index out of bounds', 51247)
+        put(parent, key, [value[index]])
+        break
+      }
+      if (!object(value)) break
+      parent = value
+    }
+    return out
+  }
 }

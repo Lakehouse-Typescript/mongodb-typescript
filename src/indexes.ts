@@ -1,3 +1,4 @@
+import { planningTable } from './api-index.js'
 import { ClusteredScan } from './clustered-scan.js'
 import {
   ClusteredPostings,
@@ -59,17 +60,27 @@ import {
   orderedAlternatives,
   implies,
   indexBounds,
+  boundIdentity,
+  emptyAll,
+  nullPoints,
   position,
   queryTerms,
   scanDirection,
   type Bounds,
 } from './bounds.js'
 import type { Mutation } from './changes.js'
-import { identical, updateDelta, writesSameValue, type Modifier } from './update-diff.js'
+import { changesDocument, updateDelta, type ModifierLog } from './update-diff.js'
 import { expandKeys, pattern, tupleOrder, sortKeys, sortRows, type KeyPattern } from './keys.js'
 import { sortPage } from './sorter.js'
 import { TreeMap } from './tree.js'
-import { variables, type QueryOptions, type Collation, cmp, collationKey } from './options.js'
+import {
+  fillEmptyTimestamps,
+  variables,
+  type QueryOptions,
+  type Collation,
+  cmp,
+  collationKey,
+} from './options.js'
 import { dateMillis } from './bson-date.js'
 import {
   Binary,
@@ -439,7 +450,7 @@ function validate(index: Index, id: number, { keys }: Entries, insert: boolean) 
   }
 }
 export { entries as indexEntries }
-export function rebuildIndex(t: Table, source: Index) {
+export function indexBuilder(source: Index) {
   const rebuilt: Index = {
     ...source,
     identity: Symbol(),
@@ -449,12 +460,19 @@ export function rebuildIndex(t: Table, source: Index) {
     opaquePaths: undefined,
     byteSize: undefined,
   }
-  for (const [id, row] of t.docs) {
-    const pairs = entries(rebuilt, row)
-    if (rebuilt.spec.unique) validate(rebuilt, id, pairs, true)
-    change(rebuilt, id, pairs)
+  return {
+    index: rebuilt,
+    add(id: number, row: Doc) {
+      const pairs = entries(rebuilt, row)
+      if (rebuilt.spec.unique) validate(rebuilt, id, pairs, true)
+      change(rebuilt, id, pairs)
+    },
   }
-  return rebuilt
+}
+export function rebuildIndex(t: Table, source: Index) {
+  const builder = indexBuilder(source)
+  for (const [id, row] of t.docs) builder.add(id, row)
+  return builder.index
 }
 function validPartial(doc: Doc): boolean {
   return (
@@ -713,9 +731,10 @@ export function addIndex(
 interface StoreOptions {
   previous?: Doc
   bypass?: boolean
-  update?: 'pipeline' | Modifier[]
+  update?: 'pipeline' | ModifierLog
   insertMode?: 'insert' | 'upsert' | 'restore'
   restoredBucket?: StoredBucket
+  reserveTimestamp?: () => Timestamp
   maxDepth?: number
 }
 
@@ -728,6 +747,7 @@ export function store(
     update,
     insertMode = 'insert',
     restoredBucket,
+    reserveTimestamp,
     maxDepth,
   }: StoreOptions = {},
 ): Doc {
@@ -758,6 +778,7 @@ export function store(
   let row = deserialize(bytes, { promoteLongs: false, preserveDoubles: 'integral' })
   if (series) row = measurement(row, series)
   else {
+    fillEmptyTimestamps(row, reserveTimestamp)
     check(row._id !== undefined, 'Invalid _id')
     check(!Array.isArray(row._id) && !isRegex(row._id), 'Invalid _id type', 53)
     check(
@@ -793,12 +814,7 @@ export function store(
             .map((key) => [key, row[key]]),
         )
       : row
-  if (
-    previous &&
-    identical(previous, transformed) &&
-    !(Array.isArray(update) && update.some((m) => writesSameValue(m, previous)))
-  )
-    return previous
+  if (previous && !changesDocument(previous, transformed, update)) return previous
   const delta =
     t.record && previous && update ? updateDelta(previous, transformed, update) : undefined
   const id = previous ? recordId(t, previous) : t.nextId
@@ -988,7 +1004,9 @@ const maxMergeScans = 200
 export interface Scan {
   merge?: boolean
   exceeded?: number
+  boundIdentity?: string
   branchFilter?: (doc: Doc) => boolean
+  residual?: (doc: Doc) => boolean
   cover?: CoveredRead
   accepts?: (tuple: any[]) => boolean
   index: Index
@@ -1004,7 +1022,25 @@ function keyFilter(index: Index, filter: Doc, terms: ReturnType<typeof queryTerm
   if (index.pattern.wide || !terms.has(paths[index.pattern.wildcard === 0 ? 1 : 0])) return
   const tests: ((tuple: any[]) => boolean)[] = []
   for (const [i, path] of paths.entries()) {
-    if (i === index.pattern.hashed || parts[i].some(arrayIndex)) continue
+    if (i === index.pattern.hashed) continue
+    if (parts[i].some(arrayIndex)) {
+      // A preceding range can leave this column outside the contiguous scan.
+      // Apply its null points to the key before fetching the document.
+      const entries = terms.get(path)
+      if (!i || index.spec.sparse || entries?.length !== 1 || entries[0].scopes.size) continue
+      if (
+        index.multiKeyPaths[i].some((root) =>
+          paths.some(
+            (other, j) => j !== i && terms.has(other) && index.multiKeyPaths[j].includes(root),
+          ),
+        )
+      )
+        continue
+      const points = nullPoints(entries[0].clause)
+      if (points)
+        tests.push((tuple) => points.some((v) => !index.pattern.compareValues(tuple[i], v)))
+      continue
+    }
     if (index.multiKeyPaths[i].length) continue
     for (const { clause, scopes } of terms.get(path) ?? []) {
       if (scopes.size) continue
@@ -1071,6 +1107,52 @@ function independentBounds(terms: ReturnType<typeof queryTerms>, paths: string[]
   )
 }
 
+export function withoutBound(doc: Doc, path: string): Doc {
+  const rest = { ...doc }
+  delete rest[path]
+  if (Array.isArray(rest.$and)) rest.$and = rest.$and.map((part: Doc) => withoutBound(part, path))
+  return rest
+}
+
+// A multikey path may satisfy separate predicates on different elements.
+// Compare the available bounds for $all and positional predicates without
+// requiring their witnesses to come from the same array element.
+function* indexChoices(base: Index, terms: ReturnType<typeof queryTerms>) {
+  for (const index of expandIndex(base, terms)) {
+    const { pattern, multiKeyPaths } = index
+    const path = pattern.paths[0]
+    const entries = terms.get(path)
+    if (
+      !index.wildcard &&
+      entries &&
+      entries.length > 1 &&
+      entries.length <= 64 &&
+      multiKeyPaths[0].length &&
+      ((pattern.parts[0].some(arrayIndex) && entries.every((t) => !t.scopes.size)) ||
+        entries.some((t) => t.fromAll))
+    ) {
+      const choices = entries.filter(
+        (t) => !t.fromAll || !object(t.clause) || !Object.hasOwn(t.clause, '$elemMatch'),
+      )
+      if (!choices.length) yield { index, boundsTerms: terms, identity: undefined }
+      for (const [i, entry] of choices.entries()) {
+        if (
+          !entry.scopes.size &&
+          choices
+            .slice(0, i)
+            .some((other) => !other.scopes.size && equal(other.clause, entry.clause))
+        )
+          continue
+        yield {
+          index,
+          boundsTerms: new Map(terms).set(path, [entry]),
+          identity: boundIdentity(entries, entry),
+        }
+      }
+    } else yield { index, boundsTerms: terms, identity: undefined }
+  }
+}
+
 export function chooseIndex(
   t: Table,
   filter: Doc,
@@ -1085,7 +1167,7 @@ export function chooseIndex(
   let winner: Scan | undefined
   for (const base of t.indexes.values()) {
     if (base.text || base.geo || base.spec.hidden || (forced && base !== forced)) continue
-    for (const index of expandIndex(base, terms)) {
+    for (const { index, boundsTerms, identity } of indexChoices(base, terms)) {
       const { spec, pattern, multiKeyPaths, buckets } = index
       const incompatible = signature !== index.collation
       const incomplete =
@@ -1097,10 +1179,10 @@ export function chooseIndex(
       const predicate = indexBounds(
         pattern,
         multiKeyPaths,
-        unusable || incomplete ? new Map() : wildcardTerms(index, terms),
+        unusable || incomplete ? new Map() : wildcardTerms(index, boundsTerms),
         !!spec.sparse,
         !!forced,
-        (locate) => buckets.rangeSize(locate),
+        (locate) => buckets.rangeSize(locate, true),
         (value) => hashFor(index, value),
         index.collation === 'simple',
         incompatible || incomplete || spec.sparse || index.wildcard || index.series
@@ -1135,6 +1217,43 @@ export function chooseIndex(
           bounds.suffix = { pattern: suffix, bounds: tail }
         }
         if (!width && !bounds.range) continue
+      } else if (
+        predicate &&
+        !spec.sparse &&
+        pattern.hashed === undefined &&
+        !bounds.intervals &&
+        !bounds.suffix &&
+        !bounds.overflowPrefix &&
+        pattern.parts[0].some(arrayIndex)
+      ) {
+        // A suffix after an unconstrained column may require several seeks.
+        // Those seeks participate in the race against a competing index.
+        const width = bounds.prefixes[0]?.length ?? Infinity
+        const column = width + 1
+        if (
+          column < pattern.paths.length &&
+          !multiKeyPaths.slice(column).some((p) => p.length) &&
+          pattern.paths.slice(column).some((p) => terms.has(p))
+        ) {
+          const suffix = {
+            ...pattern,
+            paths: pattern.paths.slice(column),
+            parts: pattern.parts.slice(column),
+            directions: pattern.directions.slice(column),
+          }
+          const tail = indexBounds(
+            suffix,
+            multiKeyPaths.slice(column),
+            terms,
+            false,
+            !!forced,
+            () => 0,
+            (value) => value,
+            index.collation === 'simple',
+          )
+          if (tail && !tail.overflowPrefix && !tail.exactExclusion)
+            bounds.suffix = { pattern: suffix, bounds: tail }
+        }
       }
       let direction = incompatible ? 0 : scanDirection(pattern, multiKeyPaths, bounds, find?.sort)
       let merge = false
@@ -1204,7 +1323,12 @@ export function chooseIndex(
           cost,
           (find.skip ?? 0) + Math.abs(find.limit) + (merge ? prefixes.length - 1 : 0),
         )
+      const excluded = bounds.exactExclusion
       const candidate: Scan = {
+        boundIdentity: identity,
+        residual: excluded
+          ? compile(withoutBound(filter, excluded), vars, undefined, !!find)
+          : undefined,
         expression: !!expressions || Object.hasOwn(filter, '$expr'),
         index,
         bounds,
@@ -1290,6 +1414,21 @@ export function unionScans(
     scans.push(candidate)
   }
   if (sort && best && cost * (1 + Math.log2(1 + cost)) >= best.cost) return
+  if (best && !sort) {
+    // A union finishes each child separately. Disjoint positional null
+    // intervals also inspect keys between seeks before reaching EOF.
+    let seeks = 0
+    for (const scan of scans) {
+      const { prefixes } = scan.bounds
+      if (
+        prefixes.length > 1 &&
+        scan.index.pattern.parts[0].some(arrayIndex) &&
+        prefixes.some((p) => p[0] === null)
+      )
+        seeks += prefixes.length - 1
+    }
+    if (seeks && cost + seeks + scans.length - 1 >= best.cost) return
+  }
   return scans
 }
 
@@ -1386,7 +1525,7 @@ function orderedUnion(t: Table, filter: Doc, vars: Doc, find: FindOptions): Merg
       exact = exactKeys(scan, clause, vars)
     }
     if (exact) scan.accepts = exact
-    else scan.branchFilter = compile(clause, vars)
+    else scan.branchFilter = scan.residual ?? compile(clause, vars)
     count += scan.exceeded ? maxMergeScans + 1 : scan.merge ? scan.bounds.prefixes.length : 1
     scans.push(scan)
   }
@@ -1439,9 +1578,11 @@ function describeBounds(pattern: KeyPattern, bounds: Bounds, reverse: boolean, v
     visible.map((i) => {
       const path = pattern.paths[i]
       const dir = pattern.directions[i] * (reverse ? -1 : 1)
-      const suffix = bounds.suffix && i >= pattern.wildcard!
-      const selected = suffix ? bounds.suffix!.bounds : bounds
-      const column = suffix ? i - pattern.wildcard! : i
+      const offset = bounds.suffix
+        ? pattern.paths.length - bounds.suffix.pattern.paths.length
+        : Infinity
+      const selected = i >= offset ? bounds.suffix!.bounds : bounds
+      const column = i >= offset ? i - offset : i
       const prefixes = selected.emptyAfter ?? selected.prefixes
       const prefix = prefixes[0]
       if (selected.emptyAfter && column === prefix?.length) return [path, []]
@@ -1625,7 +1766,7 @@ export function select(
     )
     return textRead(t, filter, text, vars, find)
   }
-  const match = compile(spatial?.filter ?? filter, vars, undefined, !!find)
+  let match = compile(spatial?.filter ?? filter, vars, undefined, !!find)
   const hasMeta = hasMetadata(find?.projection)
   if (!t && (bounded || find?.showRecordId || find?.returnKey || hasMeta))
     return {
@@ -1641,10 +1782,25 @@ export function select(
           !!t?.options.clusteredIndex,
         )
       : undefined
+  if (t) t = planningTable(t, vars)
   const original = t
   const cache = !spatial ? prepareCache(t, filter, options, vars, find, mode) : undefined
   if (cache) t = cache.table
   const { natural, forced } = resolveHint(t, cache ? cache.hint : options.hint, find?.sort)
+  if (!bounded && emptyAll(filter))
+    return {
+      rows: [],
+      plan: {
+        ...cache?.report,
+        stage: 'EOF',
+        totalDocsExamined: 0,
+        totalKeysExamined: 0,
+        nReturned: 0,
+      },
+      ordered: true,
+      skipped: true,
+      metadata,
+    }
   if (t && (spatial || forced?.geo)) {
     check(!bounded || !forced?.geo, 'Invalid index bounds on a spatial index', 51174)
     check(!spatial?.near || natural === undefined, 'Near cannot use natural order', 2)
@@ -1693,7 +1849,7 @@ export function select(
       scans: splitScan(scan),
       union: false,
       subplan: false,
-      residual: exact ? undefined : match,
+      residual: exact ? undefined : (scan.residual ?? match),
     }
   }
   const canUnion = t && natural === undefined && (!forced || forced.wildcard) && !merge
@@ -1704,6 +1860,7 @@ export function select(
         unionScans(t, query, vars, scan, !!find?.sort, forced, find, groups))
       : undefined
   check(!forced?.wildcard || scan || union, 'No query solutions for the hinted wildcard index', 291)
+  if (!union && !merge && scan?.residual) match = scan.residual
   let ordered = !!merge || (!union && !!scan?.direction) || naturalSort !== undefined
   const inMemorySort = !!find?.sort && !ordered
   const plan: Plan = {
@@ -1748,7 +1905,7 @@ export function select(
           const clause = groups.branches[i]
           const exact = exactKeys(branch, clause, vars)
           if (exact) branch.accepts = exact
-          else branch.branchFilter = compile(clause, vars)
+          else branch.branchFilter = branch.residual ?? compile(clause, vars)
         }
         orderBranches(t, union, groups.branches)
       }

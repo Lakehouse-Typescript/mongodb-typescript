@@ -220,7 +220,7 @@ export function bucketSpec(index: Index) {
           key['control.' + side + '.' + path] = order
     }
   }
-  return { ...spec, key, ...(original && { originalSpec: { ...index.spec, v: 2 } }) }
+  return { ...spec, key, ...(original && { originalSpec: { ...index.spec, v: 2 as const } }) }
 }
 
 function validateOptions(options: Doc) {

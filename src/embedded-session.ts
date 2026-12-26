@@ -1,10 +1,11 @@
+import { uuidTarget } from './collection-uuid.js'
 import { databaseHash, type DbHashOptions, type DbHashResult } from './db-hash.js'
 import type { Access, MongoDB } from './database.js'
-import type { Collection, CollectionOptions } from './collection.js'
+import { CollectionReader, type Collection, type CollectionOptions } from './collection.js'
 import type { Cursor } from './cursor.js'
 import { aggregate as runAggregate, type AggregateOptions } from './aggregate.js'
 import type { ReadPoint } from './read-concern.js'
-import { Long, Timestamp } from './bson.js'
+import { Long, Timestamp, type UUID } from './bson.js'
 import {
   sessionId,
   sessionKey,
@@ -28,6 +29,7 @@ export interface EmbeddedSession {
   readonly timeoutMinutes: number
   readonly hasEnded: boolean
   collection<T extends Doc = Doc>(name: string, options?: CollectionOptions): Collection<T>
+  collectionByUUID<T extends Doc = Doc>(id: UUID): CollectionReader<T>
   aggregate<T extends Doc = Doc>(stages: Doc[], options?: AggregateOptions): Cursor<T>
   withTransaction<T>(body: (tx: MongoDB) => Promise<T> | T): Promise<T>
   endSession(): Promise<void>
@@ -83,6 +85,7 @@ export function embeddedSession(
   const bound: Access = {
     ...access,
     snapshotSession: snapshot,
+    session: identity,
     track: (cursor) => cache.track(key, cursor),
     sessions: (_, uids, limit) => cache.list(false, uids, limit),
     async read(fn, request) {
@@ -112,9 +115,9 @@ export function embeddedSession(
       advance()
       return result
     },
-    async write(name, fn, create) {
+    async write(name, fn, options) {
       writable()
-      const result = await access.write(name, fn, create)
+      const result = await access.write(name, fn, options)
       advance()
       return result
     },
@@ -124,9 +127,9 @@ export function embeddedSession(
       advance()
       return result
     },
-    async drop(name) {
+    async drop(name, options) {
       writable()
-      const result = await access.drop(name)
+      const result = await access.drop(name, options)
       advance()
       return result
     },
@@ -168,6 +171,9 @@ export function embeddedSession(
     },
     dbHash(options = {}) {
       return databaseHash(bound, options, identity)
+    },
+    collectionByUUID<T extends Doc = Doc>(id: UUID) {
+      return new CollectionReader<T>(uuidTarget(id), bound)
     },
     collection(name, options = {}) {
       return open(name, options, bound)

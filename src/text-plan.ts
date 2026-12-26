@@ -1,3 +1,4 @@
+import { strictApi } from './api-index.js'
 import { now, recordRead } from './metrics.js'
 import { implies, queryTerms } from './bounds.js'
 import type { FindOptions } from './cursor.js'
@@ -50,7 +51,7 @@ export function textRead(
   const spec = index.spec,
     text = index.text
   const query = textQuery(text, expression.spec)
-  check(!spec.hidden, 'Text index is hidden', 291)
+  check(!spec.hidden && !Reflect.has(vars, strictApi), 'Text index is unavailable', 291)
   const metadata = new FindMetadata(false, !!t.options.clusteredIndex)
   const { main, others } = expression.disjunction ? splitText(filter) : { main: filter, others: [] }
   // Scores become available to projections only after the match is evaluated.

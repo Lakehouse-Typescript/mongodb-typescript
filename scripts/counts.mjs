@@ -307,6 +307,12 @@ async function stress() {
     const opts = mode === 1 ? { collation: { locale: 'en', strength: 2 } } : {}
     await c.createIndex({ [a]: mode % 2 ? 1 : -1, y: 1, g: -1 }, opts)
     await c.createIndex({ g: 1 })
+    const reference = dbs[0].collection('stress' + mode)
+    if (mode === 4) {
+      await reference.insertMany(docs, { ignoreUndefined: true })
+      await reference.createIndex({ [a]: -1, y: 1, g: -1 })
+      await reference.createIndex({ g: 1 })
+    }
     for (const [i, clause] of clauses.entries()) {
       for (const v of [
         0,
@@ -324,12 +330,32 @@ async function stress() {
           { $or: [{ [a]: clause }, { g: v }] },
           { $and: [{ [a]: clause }, { [a]: v }] },
         ]) {
-          const expected = (await c.find(filter, { ...opts, hint: { $natural: 1 } }).toArray())
-            .length
+          const natural = { ...opts, hint: { $natural: 1 } }
+          const full = (await c.find(filter, natural).toArray()).length
+          const page = { ...opts, skip: i % 5, limit: 4 }
+          let expected = full,
+            paged = Math.min(4, Math.max(0, full - page.skip))
+          if (
+            mode === 4 &&
+            (clause === null ||
+              clause?.$eq === null ||
+              clause?.$gte === null ||
+              clause?.$in?.includes(null))
+          ) {
+            // Pagination can change the winning index. Compare each operation
+            // with a fresh reference plan and check the full scan separately.
+            await c.planCacheClear()
+            await dbs[0].command({ planCacheClear: reference.collectionName })
+            assert.equal(await c.count(filter, natural), full)
+            assert.equal(await c.countDocuments(filter, { ...page, ...natural }), paged)
+            expected = (await dbs[0].command({ count: reference.collectionName, query: filter })).n
+            paged = await reference.countDocuments(filter, page)
+          }
           const n = await c.count(filter, opts)
-          const m = await c.countDocuments(filter, { ...opts, skip: i % 5, limit: 4 })
-          if (n !== expected || m !== Math.min(4, Math.max(0, expected - (i % 5)))) {
-            if (failed++ < 14) console.log('mismatch', mode, JSON.stringify(filter), n, expected, m)
+          const m = await c.countDocuments(filter, page)
+          if (n !== expected || m !== paged) {
+            if (failed++ < 14)
+              console.log('mismatch', mode, JSON.stringify(filter), n, expected, m, paged)
           }
           checked++
         }
@@ -338,7 +364,7 @@ async function stress() {
   }
   console.log(
     checked,
-    'indexed and paginated counts compared with full scans,',
+    'indexed and paginated counts compared with full scans and reference plans,',
     failed,
     'differences',
   )

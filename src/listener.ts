@@ -1,3 +1,4 @@
+import { ApiMetrics, validateApi } from './stable-api.js'
 import type { Topology } from './topology.js'
 import { aggregationMemory } from './aggregation-memory.js'
 import type { ServerAuth, StoredServerAuth } from './scram.js'
@@ -16,7 +17,7 @@ import { MongoDB } from './database.js'
 import { EmbeddedClient, clientGroup } from './client.js'
 import { frames, parse, reply } from './protocol.js'
 import { WireTraffic, type WireCompressor } from './wire-compression.js'
-import { check, MongoError, type Doc } from './values.js'
+import { check, MongoError, numeric, object, type Doc } from './values.js'
 
 const errorNames: Record<number, string> = {
   6: 'HostUnreachable',
@@ -93,6 +94,10 @@ const errorNames: Record<number, string> = {
   5984700: 'Location5984700',
   143: 'CursorInUse',
   146: 'ExceededMemoryLimit',
+  4928900: 'Location4928900',
+  4928901: 'Location4928901',
+  207: 'InvalidUUID',
+  291: 'NoQueryExecutionPlans',
   292: 'QueryExceededMemoryLimitNoDiskUseAllowed',
   232: 'MaxSubPipelineDepthExceeded',
   7749501: 'Location7749501',
@@ -103,6 +108,9 @@ const errorNames: Record<number, string> = {
   11601: 'Interrupted',
   322: 'APIVersionError',
   323: 'APIStrictError',
+  324: 'APIDeprecationError',
+  347: 'APIMismatchError',
+  498870: 'Location498870',
   4886600: 'Location4886600',
   246: 'SnapshotUnavailable',
   263: 'OperationNotSupportedInTransaction',
@@ -128,6 +136,8 @@ const errorNames: Record<number, string> = {
 }
 
 export interface ServerOptions {
+  /** Require a Stable API version on every driver request, including the handshake. */
+  requireApiVersion?: boolean
   compressors?: readonly WireCompressor[]
   tls?: ServerTLS
   auth?: ServerAuth | StoredServerAuth
@@ -171,6 +181,7 @@ export async function listen(
   {
     logicalSessionRefreshMillis,
     compressors,
+    requireApiVersion = false,
     auth,
     tls,
     host = '127.0.0.1',
@@ -233,6 +244,8 @@ export async function listen(
     ),
     'Set aggregation limits, TTL and history when opening the supplied database or client, along with storage options',
   )
+  check(typeof requireApiVersion === 'boolean', 'Expected boolean requireApiVersion', 14)
+  const apiMetrics = new ApiMetrics()
   const traffic = new WireTraffic(compressors)
   const encrypted = tls !== undefined
   const server = transport(tls, accept)
@@ -316,6 +329,22 @@ export async function listen(
         let result: Doc
         try {
           if (request.overflow) throw new MongoError(15, request.overflow)
+          // Routing and authorization both recognize the collectionless aggregate sentinel.
+          const target = command === 'explain' ? request.body.explain : request.body
+          if (
+            (command === 'aggregate' || command === 'explain') &&
+            object(target) &&
+            Object.keys(target)[0] === 'aggregate' &&
+            numeric(target.aggregate) &&
+            Number(target.aggregate) === 1
+          )
+            target.aggregate = 1
+          validateApi(request.body, !!route, requireApiVersion)
+          apiMetrics.record(
+            connection.clientMetadata?.application?.name ??
+              (hello ? request.body.client?.application?.name : undefined),
+            request.body.apiVersion,
+          )
           const offer =
             hello && request.body.compression != null
               ? traffic.negotiate(request.body.compression)
@@ -346,8 +375,10 @@ export async function listen(
             if (offer) agreed = offer
             if (agreed.length) result.compression = agreed
           }
-          if (command === 'serverstatus' && result.ok && Number(request.body.network ?? 1) !== 0)
-            result.network = traffic.status()
+          if (command === 'serverstatus' && result.ok) {
+            if (Number(request.body.network ?? 1) !== 0) result.network = traffic.status()
+            if (result.metrics) result.metrics.apiVersions = apiMetrics.status()
+          }
           if (fault?.writeConcernError) result.writeConcernError = fault.writeConcernError
           if (fault?.errorLabels) result.errorLabels = fault.errorLabels
         } catch (e) {

@@ -1,3 +1,4 @@
+import { expectUUID, resolveReadName, type ReadTarget } from './collection-uuid.js'
 import { readPoint, type ReadPoint } from './read-concern.js'
 import { statisticsHost } from './statistics.js'
 import { now } from './metrics.js'
@@ -17,6 +18,7 @@ export const openTail = Symbol('openTail')
 export class TailableScan {
   readonly #stop = new AbortController()
   #uuid?: Table['uuid']
+  #name?: string
   #last?: number
   #skip: number
   #remaining: number
@@ -28,7 +30,7 @@ export class TailableScan {
   #point?: ReadPoint
   constructor(
     private readonly access: Access,
-    private readonly name: string,
+    private readonly target: ReadTarget,
     private readonly filter: Doc,
     private readonly options: FindOptions,
   ) {
@@ -78,7 +80,14 @@ export class TailableScan {
 
   async explain(): Promise<Plan> {
     return this.access.read((state) => {
-      const t = state.get(this.name)
+      const name = resolveReadName(state, this.target)
+      if (this.options.collectionUUID != null)
+        expectUUID(
+          state,
+          { db: this.access.databaseName(), coll: name },
+          this.options.collectionUUID,
+        )
+      const t = state.get(name)
       const plan: Plan = {
         stage: t ? 'COLLSCAN' : 'EOF',
         totalKeysExamined: 0,
@@ -93,8 +102,11 @@ export class TailableScan {
       return plan
     }, this.#request())
   }
+  get #input() {
+    return this.#name ?? (typeof this.target === 'string' ? this.target : this.target.id)
+  }
   #request() {
-    return { command: { find: this.name, filter: this.filter }, options: this.options }
+    return { command: { find: this.#input, filter: this.filter }, options: this.options }
   }
   #scan(t: Table | undefined, size: number, plan?: Plan) {
     const rows: Doc[] = []
@@ -149,7 +161,7 @@ export class TailableScan {
     const op =
       timeout > 0 && !Reflect.has(this.options, statisticsHost)
         ? registry.begin({
-            find: this.name,
+            find: this.#input,
             filter: this.filter,
             ...this.options,
             $db: this.access.databaseName(),
@@ -164,7 +176,17 @@ export class TailableScan {
       )
       const deadline = Date.now() + timeout
       while (!this.closed) {
-        const t = await this.access.read((state) => state.get(this.name), this.#request())
+        const t = await this.access.read((state) => {
+          // A live cursor stays with its opening namespace until it is invalidated.
+          this.#name ??= resolveReadName(state, this.target)
+          if (!this.#uuid && this.options.collectionUUID != null)
+            expectUUID(
+              state,
+              { db: this.access.databaseName(), coll: this.#name },
+              this.options.collectionUUID,
+            )
+          return state.get(this.#name)
+        }, this.#request())
         if (this.closed) break
         const start = now()
         const rows = this.#scan(t, size)
@@ -174,7 +196,7 @@ export class TailableScan {
         // A pinned tail wakes on timeout or cancellation. Commits can only
         // make progress for a tail that follows the live table.
         await this.access.waitForChange(
-          this.name,
+          this.#name!,
           this.#point ? undefined : t,
           remaining,
           this.#stop.signal,

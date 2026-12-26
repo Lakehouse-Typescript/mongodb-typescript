@@ -4,13 +4,13 @@ import { timeSeries, type TimeSeriesOptions } from './timeseries.js'
 import { maxDocumentSize, checkInternalSize } from './limits.js'
 import { aggregationPath } from './aggregation-path.js'
 import { variable } from './array-expressions.js'
-import { calculateObjectSize, ObjectId } from './bson.js'
+import { calculateObjectSize, ObjectId, type Timestamp } from './bson.js'
 import { created, type Mutation } from './changes.js'
 import { expression, validateExpression } from './expressions.js'
 import { addIndex, copyTable, select, store, table, type State, type Table } from './indexes.js'
 import { collationKey, variables } from './options.js'
 import { knownStage, transform } from './transform.js'
-import { comparePaths, type Modifier } from './update-diff.js'
+import { comparePaths, type ModifierLog } from './update-diff.js'
 import { seed, updater } from './update.js'
 import { check, clone, equal, MongoError, object, own, put, type Doc } from './values.js'
 
@@ -184,6 +184,7 @@ function replaceCollection(
   previous: Table | undefined,
   bypass: boolean,
   maxDepth: number,
+  reserveTimestamp?: () => Timestamp,
   timeseries?: TimeSeriesOptions,
 ): Writer {
   if (timeseries && previous) {
@@ -221,7 +222,7 @@ function replaceCollection(
         checkInternalSize(bytes)
         return [row, bytes]
       },
-      (row) => store(target, row, { bypass, maxDepth }),
+      (row) => store(target, row, { bypass, maxDepth, reserveTimestamp }),
     )
     delete target.record
     if (target.series) {
@@ -340,7 +341,13 @@ function mergeIndex(target: Table, keys: Merge['keys'], vars: Doc) {
   )
 }
 
-function applyMerge(target: Table, spec: Merge, vars: Doc, bypass: boolean) {
+function applyMerge(
+  target: Table,
+  spec: Merge,
+  vars: Doc,
+  bypass: boolean,
+  reserveTimestamp?: () => Timestamp,
+) {
   const maxDepth = storageDepth(vars)
   const { keys, matched, unmatched } = spec
   const local = variables({}, target.options.collation, vars)
@@ -363,7 +370,7 @@ function applyMerge(target: Table, spec: Merge, vars: Doc, bypass: boolean) {
       checkedPipeline = true
     }
     if (matched === 'fail') {
-      store(target, row, { bypass, maxDepth })
+      store(target, row, { bypass, maxDepth, reserveTimestamp })
       return
     }
     checkInternalSize(entryBytes)
@@ -383,6 +390,7 @@ function applyMerge(target: Table, spec: Merge, vars: Doc, bypass: boolean) {
         previous: existing,
         bypass,
         update: 'pipeline',
+        reserveTimestamp: existing ? undefined : reserveTimestamp,
         insertMode: 'upsert',
       })
       return
@@ -390,13 +398,19 @@ function applyMerge(target: Table, spec: Merge, vars: Doc, bypass: boolean) {
     const names = Object.keys(row)
     if (existing) check(!names.some((k) => k.startsWith('$')), 'Invalid dollar-prefixed field', 52)
     if (matched === 'replace') {
-      store(target, row, { maxDepth, previous: existing, bypass, insertMode: 'upsert' })
+      store(target, row, {
+        maxDepth,
+        previous: existing,
+        bypass,
+        insertMode: 'upsert',
+        reserveTimestamp,
+      })
       return
     }
     const ordered = Object.fromEntries(names.sort(comparePaths).map((k) => [k, row[k]]))
     const update = { $set: ordered }
     const base = existing ?? seed(filter(query))
-    const log: Modifier[] = []
+    const log: ModifierLog = []
     const dotted = names.some((k) => k.includes('.'))
     const result = dotted
       ? updater(update, filter(query), [], false, local)(base, !existing, log)
@@ -413,11 +427,25 @@ function applyMerge(target: Table, spec: Merge, vars: Doc, bypass: boolean) {
   }
 }
 
-export function outputWriter(output: Output, state: State, vars: Doc, bypass = false): Writer {
+export function outputWriter(
+  output: Output,
+  state: State,
+  vars: Doc,
+  bypass = false,
+  reserveTimestamp?: () => Timestamp,
+): Writer {
   const { coll, merge } = output
   const previous = state.get(coll)
   if (!merge)
-    return replaceCollection(state, coll, previous, bypass, storageDepth(vars), output.timeseries)
+    return replaceCollection(
+      state,
+      coll,
+      previous,
+      bypass,
+      storageDepth(vars),
+      reserveTimestamp,
+      output.timeseries,
+    )
   if (merge.explicit) {
     const { keys } = merge
     const indexed =
@@ -430,7 +458,7 @@ export function outputWriter(output: Output, state: State, vars: Doc, bypass = f
   return (rows, changes) => {
     const target = previous ? copyTable(previous) : table()
     target.record = (m) => changes.push({ ...m, coll, collectionUUID: target.uuid })
-    const apply = applyMerge(target, merge, vars, bypass)
+    const apply = applyMerge(target, merge, vars, bypass, reserveTimestamp)
     const error = batches(rows, prepare, (operation) => {
       check(!previous?.series && !previous?.options.viewOn, 'Cannot write to a view', 166)
       check(!coll.includes('$'), 'Invalid destination collection name', 73)

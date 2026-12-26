@@ -9,10 +9,9 @@ const server = await startServer({ database: 'index_test' })
 const driver = new MongoClient(server.uri)
 const local = MongoDB.memory()
 const databases = [oracle.client.db('index_test'), local, driver.db()]
-let planDifferences = 0,
-  passed = 0,
+let passed = 0,
   failed = 0
-async function compare(label, read, checkPlan) {
+async function compare(label, read) {
   const result = await Promise.all(
     databases.map(async (db, i) => {
       try {
@@ -23,19 +22,6 @@ async function compare(label, read, checkPlan) {
       }
     }),
   )
-  if (checkPlan && JSON.stringify(result[0]) !== JSON.stringify(result[1])) {
-    const { natural, indexed } = await checkPlan()
-    assert.notDeepEqual(natural, indexed)
-    assert.deepEqual(result[0], indexed)
-    assert.deepEqual(result[1], natural)
-    assert.deepEqual(result[2], natural)
-    console.log('Plan-dependent reference result', label, {
-      natural: natural.length,
-      indexed: indexed.length,
-    })
-    planDifferences++
-    return
-  }
   for (let i = 1; i < result.length; i++) {
     try {
       assert.deepEqual(result[i], result[0])
@@ -94,16 +80,105 @@ async function verify(name, keys, docs, filters, options = {}) {
           .toArray()
         return rows.map((d) => d._id)
       }
-      // MongoDB 8.0 can give different answers for a numeric path with a null branch.
-      // Verify both forced reference plans and report this separately from identical results.
-      const checkPlan =
-        name === 'position' && !hint && filter['a.0.x']?.$in?.includes(null)
-          ? async () => ({
-              natural: await ids(databases[0], { $natural: 1 }),
-              indexed: await ids(databases[0], 'lookup'),
-            })
-          : undefined
-      await compare(name + ' ' + JSON.stringify({ filter, hint }), (db) => ids(db, hint), checkPlan)
+      await compare(name + ' ' + JSON.stringify({ filter, hint }), (db) => ids(db, hint))
+    }
+  }
+}
+async function verifyPositionalReadsAndWrites() {
+  const path = 'a.0.x'
+  const docs = [
+    { _id: 0 },
+    { _id: 2, a: null },
+    { _id: 3, a: [{ x: 1 }] },
+    { _id: 4, a: [{ x: 2 }, { x: 3 }] },
+    { _id: 5, a: [{ x: null }] },
+    { _id: 6, a: [{}] },
+    { _id: 7, a: [1] },
+    { _id: 8, a: { 0: { x: null } } },
+    { _id: 9, a: { 0: { x: 1 } } },
+    { _id: 14, a: [null] },
+    { _id: 15, a: [1, { x: 3 }] },
+    { _id: 16, a: [{ x: 1 }, { y: 1 }] },
+  ]
+  const ids = (rows) => rows.map((row) => row._id).sort((a, b) => a - b)
+  for (const [multikey, sparse] of [
+    [false, false],
+    [true, false],
+    [false, true],
+    [true, true],
+  ]) {
+    const name = (multikey ? 'position_multi' : 'position_scalar') + (sparse ? '_sparse' : '')
+    const extra = multikey
+      ? [
+          { _id: 1, a: [] },
+          { _id: 10, a: [{ x: [] }] },
+          { _id: 11, a: [{ x: [1, 2] }] },
+          { _id: 12, a: [{ x: [null, 1] }] },
+          { _id: 13, a: [[]] },
+        ]
+      : []
+    for (const db of databases) {
+      const c = db.collection(name)
+      await c.insertMany(structuredClone([...docs, ...extra].sort((a, b) => a._id - b._id)))
+      await c.createIndex({ [path]: 1 }, { name: 'byX', sparse })
+    }
+    if (!sparse) {
+      for (const clause of [null, { $in: [null, 2] }, { $ne: null }, { $nin: [null, 2] }]) {
+        const term = { [path]: clause }
+        for (const query of [
+          { $and: [term, { _id: { $gte: 3 } }] },
+          { $or: [term, { _id: 0 }] },
+          { $or: [term, { _id: 9 }] },
+          { $or: [term, { _id: 3 }] },
+          { $and: [{ _id: { $gte: 1 } }, { $or: [term, { _id: 2 }] }] },
+        ]) {
+          await compare(JSON.stringify({ name, query }), async (db) => {
+            const c = db.collection(name)
+            return {
+              read: ids(await c.find(query).toArray()),
+              count: await c.countDocuments(query),
+            }
+          })
+        }
+      }
+    }
+    for (const clause of [
+      null,
+      { $in: [null, 2] },
+      { $ne: null },
+      { $nin: [null, 2] },
+      { $not: { $eq: null } },
+      { $not: { $in: [null, 2] } },
+      { $lte: null },
+      { $gte: null },
+      { $exists: false },
+      { $type: 'null' },
+    ]) {
+      const query = { [path]: clause }
+      for (const hint of [undefined, 'byX', { $natural: 1 }]) {
+        const opts = hint ? { hint } : {}
+        await compare(JSON.stringify({ name, query, hint }), async (db, embedded) => {
+          const c = db.collection(name)
+          const read = ids(await c.find(query, opts).toArray())
+          const aggregate = ids(await c.aggregate([{ $match: query }], opts).toArray())
+          const count = embedded
+            ? await c.count(query, opts)
+            : (await db.command({ count: name, query, ...opts })).n
+          const paged = await c.countDocuments(query, { ...opts, skip: 1, limit: 7 })
+          const distinct = (await c.distinct('_id', query, opts)).sort((a, b) => a - b)
+          const update = await c.updateMany(query, { $set: { marked: true } }, opts)
+          const changed = ids(await c.find({ marked: true }).toArray())
+          await c.updateMany({ marked: true }, { $unset: { marked: 1 } })
+          return { read, aggregate, count, paged, distinct, matched: update.matchedCount, changed }
+        })
+      }
+    }
+    for (const clause of [{ $ne: null }, { $in: [null, 2] }]) {
+      await compare(name + ' delete ' + JSON.stringify(clause), async (db) => {
+        const c = db.collection(name)
+        const { deletedCount } = await c.deleteMany({ [path]: clause })
+        return { deletedCount, remaining: ids(await c.find({}).toArray()) }
+      })
     }
   }
 }
@@ -120,6 +195,7 @@ function samples() {
   }))
 }
 try {
+  await verifyPositionalReadsAndWrites()
   const conditions = [
     null,
     0,
@@ -559,7 +635,7 @@ try {
       ),
     )
   }
-  console.log({ passed, planDifferences, failed })
+  console.log({ passed, failed })
   if (failed) process.exitCode = 1
 } finally {
   await driver.close()

@@ -1,3 +1,4 @@
+import type { ArrayModifier } from './array-modifiers.js'
 import { byteLength } from './utf8.js'
 import { calculateObjectSize, serialize } from './bson.js'
 import type { RawUpdateDescription, UpdateDescription } from './changes.js'
@@ -16,8 +17,9 @@ export interface Modifier {
   op: string
   path: string
   arg: any
-  template?: string
+  applyArray?: ArrayModifier
 }
+export type ModifierLog = Modifier[] & { multiple?: Set<string> }
 
 // The update tree walks field components in order. Array positions are numeric.
 export function comparePaths(x: string, y: string) {
@@ -61,8 +63,13 @@ function ordered(diff: Doc): Doc {
 
 // MongoDB records a push followed by a trim or sort even when the final
 // array equals the original. Unsetting an existing null array slot also writes.
-export function writesSameValue({ op, path, arg }: Modifier, before: Doc, logging = false) {
+function writesSameValue({ op, path, arg }: Modifier, before: Doc, logging = false) {
   if (op === '$currentDate') return true
+  // Arithmetic treats NaN as unequal to itself even when its bytes are identical.
+  if (op === '$inc' || op === '$mul') {
+    const value = get(before, path)
+    return value !== undefined && Number.isNaN(Number(value))
+  }
   if (op === '$push' && object(arg) && Object.hasOwn(arg, '$each'))
     // Sorting an empty array can be logged alongside another change, but
     // by itself it leaves the document untouched.
@@ -75,39 +82,36 @@ export function writesSameValue({ op, path, arg }: Modifier, before: Doc, loggin
   return false
 }
 
+export function changesDocument(before: Doc, after: Doc, update?: 'pipeline' | ModifierLog) {
+  return (
+    !identical(before, after) ||
+    (Array.isArray(update) && update.some((m) => writesSameValue(m, before)))
+  )
+}
+
 // When several array elements match an array filter, log the whole array if
 // several changed, or the individual element if the others were no-ops.
-function filteredPaths(actions: Modifier[], changes: Set<Modifier>) {
-  const matches = new Map<string, Map<string, boolean>>()
-  for (const action of actions) {
-    if (!action.template) continue
-    const path = action.path.split('.')
-    for (const [i, part] of action.template.split('.').entries()) {
-      if (!part.startsWith('$[')) continue
-      const parent = path.slice(0, i).join('.')
-      let indices = matches.get(parent)
-      if (!indices) matches.set(parent, (indices = new Map()))
-      indices.set(path[i], changes.has(action) || !!indices.get(path[i]))
-    }
-  }
+function filteredPaths(actions: ModifierLog, changes: Set<Modifier>) {
   const whole = new Set<string>()
-  for (const [parent, indices] of matches) {
-    if (indices.size < 2) continue
-    let first: string | undefined
-    for (const [key, changed] of indices) {
-      if (!changed) continue
-      if (first !== undefined) {
-        whole.add(parent)
-        break
+  if (!actions.multiple) return whole
+  const first = new Map<string, string>()
+  for (const action of changes) {
+    const parts = action.path.split('.')
+    let parent = parts[0]
+    for (let i = 1; i < parts.length; i++) {
+      if (actions.multiple.has(parent)) {
+        const previous = first.get(parent)
+        if (previous !== undefined && previous !== parts[i]) whole.add(parent)
+        else first.set(parent, parts[i])
       }
-      first = key
+      parent += '.' + parts[i]
     }
-    if (first !== undefined && !whole.has(parent)) whole.add(parent + '.' + first)
   }
+  for (const [path, index] of first) if (!whole.has(path)) whole.add(path + '.' + index)
   return whole
 }
 
-function modifierDiff(before: Doc, after: Doc, actions: Modifier[]) {
+function modifierDiff(before: Doc, after: Doc, actions: ModifierLog) {
   const diff: Doc = {}
   const changes = new Set(
     actions.filter(
@@ -222,7 +226,7 @@ function pipelineDiff(before: Doc, after: Doc, root = false): Doc | undefined {
 export function updateDelta(
   before: Doc,
   after: Doc,
-  update: 'pipeline' | Modifier[],
+  update: 'pipeline' | ModifierLog,
 ): RawUpdateDescription | undefined {
   const diff =
     update === 'pipeline' ? pipelineDiff(before, after, true) : modifierDiff(before, after, update)

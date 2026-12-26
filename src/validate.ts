@@ -267,12 +267,11 @@ function diagnostics() {
     return true
   }
 }
-function metadataErrors(name: string, index: Index) {
-  const errors: string[] = []
+export function validIndexSpec(name: string, index: Index) {
   const fields = object(index.spec.key) ? Object.entries(index.spec.key) : []
   if (index.wildcard) fields.splice(index.wildcard.column, 0, ['$_path', 1])
   const { paths, directions, hashed } = index.pattern
-  if (
+  return !(
     name !== index.spec.name ||
     !fields.length ||
     fields.length !== paths.length ||
@@ -287,7 +286,10 @@ function metadataErrors(name: string, index: Index) {
       !index.series &&
       (!index.spec.unique || fields.length !== 1 || fields[0][0] !== '_id' || fields[0][1] !== 1))
   )
-    errors.push('Invalid index specification for ' + name)
+}
+function metadataErrors(name: string, index: Index) {
+  const errors: string[] = []
+  if (!validIndexSpec(name, index)) errors.push('Invalid index specification for ' + name)
   if (
     !Array.isArray(index.multiKeyPaths) ||
     index.multiKeyPaths.length !== index.pattern.paths.length ||
@@ -547,7 +549,11 @@ export async function validateCollection(
     )
     return inspect(snapshot.state, snapshot.time)
   }
-  if (mode.adjust) return access.maintain((state) => inspect(state))
+  if (mode.adjust)
+    return access.maintain((state) => {
+      const value = inspect(state)
+      return { value, changed: value.repaired }
+    })
   return access.read((state) =>
     inspect(state, context.replicated ? access.operationTime() : undefined),
   )

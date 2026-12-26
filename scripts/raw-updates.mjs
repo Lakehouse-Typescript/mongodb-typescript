@@ -618,6 +618,100 @@ try {
     { a: [] },
     { $push: { a: { $each: [], $sort: 1 } }, $set: { n: 1 } },
   )
+  // Matching an outer element affects the logged delta even when all
+  // its inner elements are skipped or its update only applies on insert.
+  for (const [i, b] of [
+    [[], [1]],
+    [[1], []],
+    [[2], [1]],
+    [[2], [1, 2]],
+    [[1], [1]],
+    [[2], []],
+    [[], []],
+    [[1, 1], [2]],
+    [[], [1], []],
+    [[1], [], [1]],
+  ].entries()) {
+    const a = b.map((values) => ({ b: values }))
+    for (const [j, [path, arrayFilters]] of [
+      ['a.$[].b.$[k]', [{ k: 1 }]],
+      ['a.$[].b.$[]', []],
+      ['a.$[i].b.$[k]', [{ i: { $exists: true } }, { k: 1 }]],
+      ['a.$[i].b.$[k]', [{ 'i.b': 1 }, { k: 1 }]],
+    ].entries()) {
+      await check('nested ' + i + '-' + j, { a }, { $set: { [path]: 8 } }, { arrayFilters })
+    }
+  }
+  for (const [i, a] of [
+    [{ k: 0 }, { k: 2 }],
+    [{ k: 1 }, { k: 2 }],
+    [{ k: 1 }, { k: 1 }],
+    [{ k: 0 }, { k: 0 }],
+  ].entries()) {
+    await check(
+      'nested sibling ' + i,
+      { a },
+      { $set: { 'a.$[i].f': 1 }, $unset: { 'a.$[j].empty': 1 } },
+      { arrayFilters: [{ 'i.k': 1 }, { 'j.k': 2 }] },
+    )
+    await check(
+      'nested insert ' + i,
+      { a },
+      { $set: { 'a.$[i].f': 1 }, $setOnInsert: { 'a.$[j].insert': 1 } },
+      { arrayFilters: [{ 'i.k': 1 }, { 'j.k': 2 }] },
+    )
+  }
+  for (const initial of [
+    [],
+    [1, 2],
+    [1, 2, 3],
+    [[1, 2], 1, [1], 2],
+    ['a', 'A', 'b', { a: 1 }, { a: [1] }],
+  ]) {
+    const commands = [
+      { $pop: { a: BSON.Long.ONE } },
+      { $pop: { a: new BSON.Double(-1) } },
+      { $pull: { a: 1 } },
+      { $pull: { a: { $eq: 1 } } },
+      { $pull: { a: [1, 2] } },
+      { $pull: { a: {} } },
+      { $pull: { a: { $in: [1, 'a'] } } },
+      { $pullAll: { a: ['A', 1, [1]] } },
+      {
+        $addToSet: {
+          a: { $each: ['a', 'A', 'b', 1, 2, BSON.Long.ONE, [1], [1], { a: 1 }, { a: 1 }] },
+        },
+      },
+      { $addToSet: { a: { name: 'doc', $each: [3] } } },
+      { $push: { a: { $each: [4, 5], $position: BSON.Long.fromInt(3) } } },
+      { $push: { a: { $each: [6, 5], $slice: BSON.Decimal128.fromString('-3') } } },
+      { $push: { a: { $each: [], $sort: { 0: 1 } } } },
+      { $push: { a: { $each: [5], $position: new BSON.Double(-2), $sort: -1, $slice: -2 } } },
+    ]
+    for (const [i, update] of commands.entries())
+      await check('modifier ' + initial.length + '-' + i, { a: initial }, update, {
+        collation: { locale: 'en', strength: 2 },
+      })
+  }
+  for (const a of [
+    [[1, 2], [], [2, 3]],
+    [[], [1], []],
+    [
+      [1, 2],
+      [2, 1],
+    ],
+    [[1, 1], [1], [1, 1, 1]],
+  ])
+    for (const [op, arg] of [
+      ['$pop', 1],
+      ['$pull', 1],
+      ['$push', { $each: [1], $slice: 1 }],
+      ['$push', { $each: [], $sort: 1 }],
+      ['$addToSet', 1],
+      ['$pullAll', [2]],
+    ])
+      await check('nested modifier ' + op, { a }, { [op]: { 'a.$[]': arg } })
+
   // Numeric array positions and paths that encounter scalars.
   {
     const d = { q: 5, x: null, a: ['abc', { m: 1 }, [4]], z: 'abc', m: false }

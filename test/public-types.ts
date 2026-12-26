@@ -4,12 +4,17 @@ import {
   EmbeddedClient,
   IndexConversionError,
   type DbHashOptions,
+  type ValidateDBMetadataOptions,
+  type ValidateDBMetadataResult,
+  type ApiVersionError,
   GridFSBucket,
   type GridFSFile,
   type GridFSUploadStream,
   type GridFSDownloadStream,
   type DbHashResult,
   type RawUpdateDescription,
+  type ReIndexOptions,
+  type ReIndexResult,
   type ValidationReport,
   type FsyncLockResult,
   type FsyncUnlockResult,
@@ -29,6 +34,9 @@ import {
   type SessionId,
   type SessionRecord,
   type RenameOptions,
+  type CollectionReader,
+  type CollectionIdentity,
+  type InsertOptions,
   type Collection,
   type DatabaseNamesResult,
   type ListDatabasesOptions,
@@ -135,6 +143,7 @@ await EmbeddedClient.open({
   allowDiskUseByDefault: true,
 })
 await startServer({
+  requireApiVersion: true,
   maxBSONDepth: 200,
   pipelineLengthLimit: 1000,
   aggregationLimits,
@@ -231,6 +240,8 @@ const asOf: ReadConcern = { level: 'snapshot', atClusterTime: readTime }
 await snapshotDb.collection('books').find({}, { readConcern: asOf }).toArray()
 snapshotDb.startSession().advanceOperationTime(readTime)
 await startServer({ transactions: true, snapshotHistory, retryWrites: true })
+// @ts-expect-error Version enforcement takes a boolean.
+await startServer({ requireApiVersion: '1' })
 // @ts-expect-error Retry negotiation takes a boolean.
 await startServer({ transactions: true, retryWrites: 'yes' })
 // @ts-expect-error Snapshot times use BSON timestamps.
@@ -349,11 +360,82 @@ const catalogOptions: ListDatabasesOptions = { filter: { name: /foo/ } }
 const catalog: ListDatabasesResult = await client.listDatabases({ filter: catalogOptions.filter })
 const totals: Long = catalog.totalSize
 const databaseNames: DatabaseNamesResult = await client.listDatabases({ nameOnly: true })
+const metadataRequest: ValidateDBMetadataOptions = {
+  apiParameters: { version: '1', strict: true, deprecationErrors: true },
+  collection: 'items',
+}
+const dbMetadata: ValidateDBMetadataResult = await db.validateDBMetadata(metadataRequest)
+const catalogMetadata: ValidateDBMetadataResult = await client.validateDBMetadata({
+  ...metadataRequest,
+  db: 'shop',
+})
+const firstError: ApiVersionError | undefined = catalogMetadata.apiVersionErrors.at(0)
+firstError?.ns.toUpperCase()
+void dbMetadata.hasMoreErrors
+// @ts-expect-error Each validation request specifies its target API version.
+await db.validateDBMetadata({ apiParameters: { strict: true } })
+// @ts-expect-error Database handles already select the target database.
+await db.validateDBMetadata({ ...metadataRequest, db: 'shop' })
+// @ts-expect-error Strict mode is boolean.
+await client.validateDBMetadata({ apiParameters: { version: '1', strict: 1 } })
 const lists: ListCollectionsOptions = { authorizedCollections: true }
 const infoCursor: Cursor<CollectionInfo> = db.listCollections(
   {},
   { authorizedCollections: lists.authorizedCollections },
 )
+const guard: CollectionIdentity = {
+  collectionUUID: (await db.listCollections({ name: 'items' }).next())?.info.uuid,
+}
+if (guard.collectionUUID) {
+  const reader: CollectionReader<{ sku: string }> = db.collectionByUUID<{ sku: string }>(
+    guard.collectionUUID,
+  )
+  const skus: string[] = await reader.distinct('sku')
+  const item: string | undefined = (await reader.findOne())?.sku
+  const snapshot = db.startSession({ snapshot: true })
+  const count: number = await snapshot.collectionByUUID(guard.collectionUUID).countDocuments()
+  await snapshot.endSession()
+  // @ts-expect-error UUID readers only expose read operations.
+  await reader.deleteMany({})
+  // @ts-expect-error UUID readers require a BSON UUID.
+  db.collectionByUUID('items')
+  void [skus, item, count]
+}
+const guarded = db.collection('items')
+const literalTimestamp: InsertOptions = { bypassEmptyTsReplacement: true }
+const stamp = { value: new Timestamp(0n) }
+await guarded.insertOne(stamp, literalTimestamp)
+await guarded.insertMany([stamp], { ...literalTimestamp, ordered: false })
+await guarded.replaceOne({}, stamp, literalTimestamp)
+await guarded.findOneAndReplace({}, stamp, literalTimestamp)
+await guarded.bulkWrite([{ insertOne: { document: stamp } }], literalTimestamp)
+await client.bulkWrite(
+  [{ name: 'insertOne', namespace: 'shop.items', document: stamp }],
+  literalTimestamp,
+)
+// @ts-expect-error Timestamp replacement uses a boolean flag.
+await guarded.insertOne(stamp, { bypassEmptyTsReplacement: 1 })
+await guarded.find({}, guard).next()
+await guarded.aggregate([], guard).next()
+await guarded.countDocuments({}, guard)
+await guarded.insertOne({ sku: 'pencil' }, guard)
+await guarded.insertMany([{ sku: 'mug' }], guard)
+await guarded.updateOne({}, { $inc: { n: 1 } }, guard)
+await guarded.findOneAndDelete({}, guard)
+await guarded.deleteMany({}, guard)
+await guarded.createIndex({ n: 1 }, guard)
+await guarded.createIndexes([{ key: { sku: 1 } }], guard)
+await guarded.dropIndex('n_1', guard)
+await guarded.dropIndexes(guard)
+await db.modifyCollection('items', { ...guard, validationLevel: 'moderate' })
+await client.bulkWrite([
+  { ...guard, name: 'insertOne', namespace: 'shop.items', document: { sku: 'pen' } },
+])
+await db.dropCollection('items', guard)
+// @ts-expect-error The identity precondition is a BSON UUID.
+await guarded.insertOne({}, { collectionUUID: 'items' })
+// @ts-expect-error A UUID is a command option, not a stored index attribute.
+await guarded.createIndexes([{ key: { x: 1 }, collectionUUID: guard.collectionUUID }])
 const clusterOptions: ListClusterCatalogOptions = {
   shards: true,
   tracked: true,
@@ -526,6 +608,17 @@ const projectionStage:
   'PROJECTION_COVERED' | 'PROJECTION_DEFAULT' | 'PROJECTION_SIMPLE' | undefined =
   stats.projectionStage
 if (covered && projectionStage) stats.totalKeysExamined?.toFixed()
+const rebuildOptions: ReIndexOptions = {
+  signal: new AbortController().signal,
+  maxTimeMS: 30000,
+  comment: 'maintenance',
+}
+const rebuilt: ReIndexResult = await users.reIndex(rebuildOptions)
+const rebuiltVersion: 2 = rebuilt.indexes[0].v
+const rebuiltName: string = rebuilt.indexes[0].name
+void [rebuiltVersion, rebuiltName, rebuilt.nIndexesWas, rebuilt.nIndexes]
+// @ts-expect-error reIndex rebuilds every secondary index in a single operation.
+await users.reIndex('sku_1')
 const integrity: ValidationReport = await users.validate({ full: true })
 const valid: boolean = integrity.valid
 integrity.keysPerIndex._id_.toFixed()
@@ -835,6 +928,8 @@ const clusterStats: ShardedDatabaseStats = await routed.dbStats('shop', statsOpt
 const rawStats: ShardDatabaseStats = clusterStats.raw.east
 rawStats.objects.toBigInt()
 clusterStats.objects.toFixed()
+const routedMetadata: ValidateDBMetadataResult = await routed.validateDBMetadata(metadataRequest)
+routedMetadata.apiVersionErrors.at(0)?.shard?.toLowerCase()
 const dbInventory: ShardedListDatabasesResult = await routed.listDatabases({
   filter: { name: 'shop' },
 })

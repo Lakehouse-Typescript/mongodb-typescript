@@ -1,3 +1,4 @@
+import { planningTable } from './api-index.js'
 import { prepareCache } from './plan-cache.js'
 import { readView } from './aggregate.js'
 import { groupMatch } from './expressions.js'
@@ -7,11 +8,12 @@ import { statsContext } from './statistics.js'
 import type { Access } from './database.js'
 import { wildcardTerms } from './wildcard.js'
 import { MinKey, MaxKey, BSONDate, ObjectId, Timestamp } from './bson.js'
-import { alternatives, position, queryTerms } from './bounds.js'
+import { alternatives, emptyAll, nullPoints, position, queryTerms } from './bounds.js'
 import { keyMatcher } from './covered.js'
 import { integer } from './convert-numeric.js'
 import {
   chooseIndex,
+  withoutBound,
   select,
   describeScan,
   equalityList,
@@ -27,7 +29,7 @@ import { collationKey, variables, type QueryOptions } from './options.js'
 import { checkSize, countField } from './pipeline.js'
 import { group } from './group.js'
 import { compile, isRegex } from './query.js'
-import { check, family, numeric, object, type Doc } from './values.js'
+import { arrayIndex, check, family, numeric, object, type Doc } from './values.js'
 import { bucketSource, documents } from './views.js'
 
 export interface CountPlan extends Plan {
@@ -59,7 +61,11 @@ function exactInterval(scan: Scan, filter: Doc) {
         ? Object.keys(clause)
         : ['$eq']
     if (i < width) {
-      if (ops.length !== 1 || !['$eq', '$in'].includes(ops[0])) return false
+      if (
+        ops.length !== 1 ||
+        (!['$eq', '$in'].includes(ops[0]) && clause?.$gte !== null && clause?.$lte !== null)
+      )
+        return false
     } else if (range) {
       if (ops.length === 1 && clause.$type === 'number') continue
       if (
@@ -125,7 +131,43 @@ function describeBounds({ index: { pattern }, bounds: { prefixes, range } }: Sca
 function fromKeys(scan: Scan, filter: Doc, vars: Doc) {
   const { index } = scan
   if (index.series || index.collation !== collationKey(vars)) return
+  if (index.spec.sparse) {
+    const terms = queryTerms(filter)
+    if (
+      index.pattern.paths.some(
+        (path, i) =>
+          index.pattern.parts[i].some(arrayIndex) &&
+          terms.get(path)?.some((t) => nullPoints(t.clause)),
+      )
+    )
+      return
+  }
   return keyMatcher(index.pattern, index.multiKeyPaths, filter, vars, undefined, true)
+}
+
+// A scalar position can prove a null equality for a count, even when a
+// separate predicate still requires fetching the document.
+function countResidual(scan: Scan, filter: Doc, vars: Doc) {
+  const { index, bounds } = scan
+  const { pattern } = index
+  if (
+    scan.residual ||
+    index.spec.sparse ||
+    index.wildcard ||
+    bounds.overflowPrefix ||
+    !bounds.prefixes[0]?.length ||
+    pattern.hashed === 0 ||
+    !pattern.parts[0].some(arrayIndex) ||
+    index.multiKeyPaths[0].length ||
+    !bounds.prefixes.some((p) => p[0] === null)
+  )
+    return
+  const path = pattern.paths[0]
+  const terms = queryTerms(filter).get(path)
+  if (terms?.length !== 1 || terms[0].scopes.size) return
+  const { clause } = terms[0]
+  if (!keyMatcher(pattern, index.multiKeyPaths, { [path]: clause }, vars, undefined, true)) return
+  return compile(withoutBound(filter, path), vars)
 }
 
 // Independent upper and lower bounds on an array create competing access
@@ -187,6 +229,7 @@ function countRows(
     return finish()
   }
   if (!t && !view) return finish()
+  if (t) t = planningTable(t, vars)
   const cache =
     !view && !spatial
       ? prepareCache(
@@ -211,6 +254,7 @@ function countRows(
   }
   const query = equalityList(filter)
   if (
+    emptyAll(query) ||
     [...queryTerms(query).values()].some((terms) =>
       terms.some(
         ({ clause, scopes }) =>
@@ -239,7 +283,7 @@ function countRows(
   const scan =
     t && indexed
       ? cache
-        ? cache.choose(query, forced, match)
+        ? cache.choose(query, forced, match, (scan) => countResidual(scan, query, vars))
         : chooseIndex(t, query, forced, vars)
       : undefined
   if (cache) Object.assign(plan, cache.report)
@@ -259,7 +303,11 @@ function countRows(
       const exact = fromKeys(branch, branches[i], vars)
       if (exact) branch.accepts = exact
       else inputs[i].fetchBeforeMerge = true
-      return exact ? undefined : compile(branches[i], vars)
+      return exact
+        ? undefined
+        : (branch.residual ??
+            countResidual(branch, branches[i], vars) ??
+            compile(branches[i], vars))
     })
     if (planOnly) return finish()
     outer: for (const [i, branch] of union.entries()) {
@@ -313,10 +361,11 @@ function countRows(
       if (exact) scan.accepts = exact
       const stop =
         !aggregate && explain && limit ? Math.max(target, trialSize(scan, query)) : target
+      const test = scan.residual ?? countResidual(scan, query, vars) ?? match
       for (const [id] of scanKeys(scan, plan, aggregate)) {
         if (!plan.covered) {
           plan.totalDocsExamined++
-          if (!match(t.docs.get(id)!)) continue
+          if (!test(t.docs.get(id)!)) continue
         }
         if (++matched >= stop) break
       }

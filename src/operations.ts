@@ -59,6 +59,7 @@ export interface Connection {
   clientMetadata?: Doc
 }
 export interface CursorActivity {
+  api: import('./stable-api.js').ApiParameters
   owner?: Binary
   atClusterTime?: Timestamp
   info: CursorInfo

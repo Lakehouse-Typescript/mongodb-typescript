@@ -1,3 +1,7 @@
+import { modifyRequest } from './write-plan.js'
+import { parseCollectionUUID, type CollectionIdentity } from './collection-uuid.js'
+import { strictApi } from './api-index.js'
+import type { ValidateDBMetadataOptions } from './api-metadata.js'
 import type { FsyncOptions, FsyncResult, FsyncLockResult } from './backup.js'
 import { retryCollection, type RetryBatch } from './retry-writes.js'
 import { parseRename, type RenameOptions } from './rename.js'
@@ -14,11 +18,11 @@ import type {
   HistoryOptions,
 } from './changes.js'
 import { MongoDB, checkDatabaseName, createGroup, type DatabaseGroup } from './database.js'
-import { validateUpdate } from './update.js'
+import { validateArrayFilters, validateUpdate } from './update.js'
 import { MongoError, argument, check, object, type Doc } from './values.js'
 import type { CollectionOptions, UpdateOptions } from './collection.js'
 
-interface Model {
+interface Model extends CollectionIdentity {
   namespace: string
 }
 export type ClientWriteModel = Model &
@@ -33,6 +37,7 @@ export interface ClientBulkOptions extends CollectionOptions {
   verboseResults?: boolean
   let?: Doc
   bypassDocumentValidation?: boolean
+  bypassEmptyTsReplacement?: boolean
 }
 export interface ClientBulkResult {
   acknowledged: boolean
@@ -76,6 +81,7 @@ export async function executeBulk(
   )
   argument(models.length > 0, 'Expected a non-empty list of models')
   for (const model of models) {
+    parseCollectionUUID(model.collectionUUID)
     argument(typeof model.namespace === 'string', 'Invalid namespace')
     const dot = model.namespace.indexOf('.')
     argument(dot > 0 && dot < model.namespace.length - 1, 'Invalid namespace')
@@ -116,6 +122,7 @@ export async function executeBulk(
       : db.collection(coll)
     const opts = {
       bypassDocumentValidation: options.bypassDocumentValidation,
+      bypassEmptyTsReplacement: options.bypassEmptyTsReplacement,
       ...model,
       let: options.let,
     }
@@ -244,6 +251,9 @@ export class EmbeddedClient {
   get [clientGroup]() {
     return this.#group
   }
+  async validateDBMetadata(options: ValidateDBMetadataOptions) {
+    return this.#group.validateDBMetadata(options)
+  }
   listDatabases(options: ListDatabasesOptions & { nameOnly: true }): Promise<DatabaseNamesResult>
   listDatabases(options?: ListDatabasesOptions & { nameOnly?: false }): Promise<ListDatabasesResult>
   listDatabases(options?: ListDatabasesOptions): Promise<ListDatabasesResult | DatabaseNamesResult>
@@ -309,17 +319,50 @@ export class EmbeddedClient {
 }
 export function modelsFromCommand(cmd: Doc): ClientWriteModel[] {
   check(Array.isArray(cmd.ops) && Array.isArray(cmd.nsInfo), 'Missing bulk write operations')
+  const ids = cmd.nsInfo.map((info: Doc) => parseCollectionUUID(info?.collectionUUID))
   return cmd.ops.map((op: Doc) => {
-    const namespace = cmd.nsInfo[op.insert ?? op.delete ?? op.update]?.ns
+    check(
+      !Object.hasOwn(op, 'bypassEmptyTsReplacement'),
+      'Timestamp bypass belongs on the bulk command',
+      40415,
+    )
+    const index = op.insert ?? op.delete ?? op.update
+    const namespace = cmd.nsInfo[index]?.ns
+    const collectionUUID = ids[index]
+    if (cmd.apiStrict) op = { ...op, [strictApi]: true }
     check(typeof namespace === 'string', 'Invalid bulk namespace')
-    if ('insert' in op) return { name: 'insertOne', namespace, document: op.document }
+    if ('insert' in op)
+      return { name: 'insertOne', namespace, collectionUUID, document: op.document }
     if ('delete' in op)
-      return { ...op, name: op.multi ? 'deleteMany' : 'deleteOne', filter: op.filter, namespace }
+      return {
+        ...op,
+        name: op.multi ? 'deleteMany' : 'deleteOne',
+        filter: op.filter,
+        namespace,
+        collectionUUID,
+      }
+    validateArrayFilters(op.arrayFilters)
+    check(op.constants == null || object(op.constants), 'Expected update constants', 14)
+    check(
+      op.upsertSupplied == null || typeof op.upsertSupplied === 'boolean',
+      'Expected boolean upsertSupplied',
+      14,
+    )
+    if (op.constants != null || op.upsertSupplied)
+      op = {
+        ...op,
+        [modifyRequest]: {
+          retryable: false,
+          constants: op.constants ?? undefined,
+          upsertSupplied: op.upsertSupplied,
+        },
+      }
     const replacement = object(op.updateMods) && !Object.keys(op.updateMods)[0]?.startsWith('$')
     return {
       ...op,
       name: replacement ? 'replaceOne' : op.multi ? 'updateMany' : 'updateOne',
       namespace,
+      collectionUUID,
       filter: op.filter,
       update: op.updateMods,
       replacement: op.updateMods,

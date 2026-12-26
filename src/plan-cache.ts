@@ -1,3 +1,4 @@
+import { strictApi } from './api-index.js'
 import { policyOf, restrictedTable } from './query-settings.js'
 import { Long, calculateObjectSize } from './bson.js'
 import { variables, type QueryOptions } from './options.js'
@@ -40,6 +41,8 @@ export interface PlanCacheEntry {
   host: string
 }
 interface Entry {
+  boundIdentity?: string
+  nullBound?: boolean
   shape: string
   name: string
   record: Omit<PlanCacheEntry, 'host'>
@@ -203,7 +206,7 @@ export function prepareCache(
       projection: find?.projection,
       collation: options.collation ?? t.options.collation,
     },
-    !!Reflect.get(options, 'apiStrict'),
+    Reflect.has(vars, strictApi),
     vars,
   )
   if (policy?.querySettings?.queryFramework === 'sbe')
@@ -238,21 +241,40 @@ export function prepareCache(
       }
     : {}
   const eligible = canTrial && !hint
-  function choose(filterQuery: Doc, forced: Index | undefined, match: (row: Doc) => boolean) {
+  function choose(
+    filterQuery: Doc,
+    forced: Index | undefined,
+    match: (row: Doc) => boolean,
+    matchFor?: (scan: Scan) => ((row: Doc) => boolean) | undefined,
+  ) {
+    const run = (scan: Scan, budget: number) =>
+      trial(table, scan, matchFor?.(scan) ?? match, find, budget)
     if (!eligible || forced) return chooseIndex(table, filterQuery, forced, vars, find)
     const active = current?.record.isActive
+    // Distinct bounds on a single multikey index can have different fetch
+    // predicates. Explain identifies the cached solution, not just the index.
+    const cached = (scan?: Scan) =>
+      !!active &&
+      !!scan &&
+      current.name === scan.index.spec.name &&
+      current.boundIdentity === scan.boundIdentity &&
+      (!scan.boundIdentity || current.nullBound === scan.bounds.prefixes.some((p) => p[0] === null))
     if (active && !explain) {
       const index = table.indexes.get(current.name)
       if (index) {
         // Rebuild bounds from the new literals and the current immutable snapshot.
         // Treating the cached index as a hint could admit a partial or sparse scan.
-        const candidate = chooseIndex(
+        const choices: Scan[] = []
+        chooseIndex(
           { ...table, indexes: new Map([[current.name, index]]) },
           filterQuery,
           undefined,
           vars,
           find,
+          choices,
         )
+        // An index name alone cannot identify competing multikey bounds.
+        const candidate = choices.find((scan) => scan.boundIdentity === current.boundIdentity)
         if (candidate && !candidate.merge && !candidate.index.wildcard) {
           const budget = current.record.works * 10
           if (
@@ -262,7 +284,7 @@ export function prepareCache(
                 (p) => p.length === candidate.index.pattern.paths.length,
               ) &&
               candidate.cost < budget) ||
-            trial(table, candidate, match, find, budget).done
+            run(candidate, budget).done
           ) {
             cache.entries.delete(key)
             cache.entries.set(key, current)
@@ -274,21 +296,15 @@ export function prepareCache(
     const candidates: Scan[] = []
     let best = chooseIndex(table, filterQuery, undefined, vars, find, candidates)
     if (!best || candidates.some((s) => s.merge || s.exceeded || s.index.wildcard)) return best
-    if (explain)
-      report.isCached =
-        !!active && current.name === best.index.spec.name && !find?.limit && !find?.skip
+    if (explain) report.isCached = cached(best) && !find?.limit && !find?.skip
     if (candidates.length < 2) return best
     const budget = Math.max(10000, Math.floor(table.docs.size * 0.3))
-    const first = trial(table, best, match, find, budget)
-    const trials = candidates.map((scan) =>
-      scan === best ? first : trial(table, scan, match, find, first.works),
-    )
+    const first = run(best, budget)
+    const trials = candidates.map((scan) => (scan === best ? first : run(scan, first.works)))
     const works = Math.min(...trials.map((t) => t.works))
-    const ranked = trials.map((t) =>
-      t.works > works ? trial(table, t.scan, match, find, works) : t,
-    )
+    const ranked = trials.map((t) => (t.works > works ? run(t.scan, works) : t))
     const top = Math.max(...ranked.map((t) => t.score))
-    const tied = ranked.filter((t) => top - t.score < 0.00011)
+    const tied = ranked.filter((t) => t.score === top)
     if (tied.length > 1) {
       const minDocs = Math.min(...tied.map((t) => t.plan.totalDocsExamined))
       for (const t of tied) if (t.plan.totalDocsExamined === minDocs) t.score += 0.0001
@@ -309,11 +325,10 @@ export function prepareCache(
       scores.push(combined.score)
     }
     if (explain) {
-      report.isCached =
-        !!active && current.name === best.index.spec.name && !find?.limit && !find?.skip
+      report.isCached = cached(best) && !find?.limit && !find?.skip
       report.rejectedPlans = plans.slice(1).map((p, i) => ({
         ...p,
-        isCached: !!active && current.name === ranked[i + 1]?.scan.index.spec.name,
+        isCached: cached(ranked[i + 1]?.scan),
       }))
       report.trialStats = stats
     } else {
@@ -338,7 +353,15 @@ export function prepareCache(
       }
       record.estimatedSizeBytes = Long.fromNumber(calculateObjectSize(record))
       if (Number(record.estimatedSizeBytes) < 8 * 1024 * 1024)
-        cache.publish(key, { name: best.index.spec.name, shape, record: clone(record) })
+        cache.publish(key, {
+          name: best.index.spec.name,
+          boundIdentity: best.boundIdentity,
+          nullBound: best.boundIdentity
+            ? best.bounds.prefixes.some((p) => p[0] === null)
+            : undefined,
+          shape,
+          record: clone(record),
+        })
     }
     return best
   }
@@ -352,6 +375,7 @@ function trial(
   find: FindOptions | undefined,
   budget: number,
 ) {
+  match = scan.residual ?? match
   const plan = describeScan({ ...scan, expression: true })
   const blocking = !!find?.sort && !scan.direction
   const size = Math.min(101, Math.abs(find?.limit || 101))
@@ -363,8 +387,18 @@ function trial(
     eof = false
   const iterator = scanKeys(scan, plan)
   while (works < budget) {
+    const before = plan.totalKeysExamined!
     const next = iterator.next()
-    works++
+    // A compound seek can skip several keys before producing a record.
+    const work =
+      scan.bounds.suffix || scan.bounds.prefixes.length > 1
+        ? plan.totalKeysExamined! - before + Number(next.done === true)
+        : 1
+    if (works + work > budget) {
+      works = budget
+      break
+    }
+    works += work
     if (next.done) {
       const extra = blocking ? Math.min(hits, skip + size) + 1 : 0
       eof = done = works + extra <= budget

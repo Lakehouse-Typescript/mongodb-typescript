@@ -1,3 +1,5 @@
+import { unstableIndex } from './api-index.js'
+import type { Routing } from './shard-key.js'
 import { filesystemUsage } from './file.js'
 import { Double, Long } from './bson.js'
 import {
@@ -36,17 +38,28 @@ export function recordEmptyCopies(before: ShardCatalog, next: ShardCatalog, root
     if (!table) continue
     const prior = previous.get(route._id)
     const owners = new Set(route.chunks.map((chunk) => chunk.shard))
-    const copies = new Map<string, number>()
-    if (prior && equal(prior.uuid, route.uuid)) {
-      for (const copy of prior.emptyCopies ?? []) copies.set(copy.shard, copy.indexes)
-      for (const chunk of prior.chunks) copies.set(chunk.shard, table.indexes.size)
-    } else {
-      // A new placement identity also creates its collection on the database primary.
-      copies.set(primary(next, db), table.indexes.size)
+    const copies = new Map<string, NonNullable<Routing['emptyCopies']>[number]>()
+    const same = prior && equal(prior.uuid, route.uuid)
+    if (same)
+      for (const copy of prior.emptyCopies ?? [])
+        if (!owners.has(copy.shard)) copies.set(copy.shard, copy)
+    // A shard that just lost its last range keeps the index definitions from
+    // that generation. Later index changes apply only to current owners.
+    const previousOwners = same
+      ? new Set(prior.chunks.map((chunk) => chunk.shard))
+      : [primary(next, db)]
+    for (const shard of previousOwners) {
+      if (owners.has(shard)) continue
+      const unstableIndexes = [...table.indexes.values()]
+        .filter((i) => unstableIndex(i.spec))
+        .map((i) => i.spec.name)
+      copies.set(shard, {
+        shard,
+        indexes: table.indexes.size,
+        ...(unstableIndexes.length && { unstableIndexes }),
+      })
     }
-    for (const id of owners) copies.delete(id)
-    if (copies.size)
-      route.emptyCopies = Array.from(copies, ([shard, indexes]) => ({ shard, indexes }))
+    if (copies.size) route.emptyCopies = [...copies.values()]
     else delete route.emptyCopies
   }
 }

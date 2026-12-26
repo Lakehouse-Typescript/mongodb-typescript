@@ -1,3 +1,4 @@
+import { strictApi } from './api-index.js'
 import { depthLimit } from './bson-depth.js'
 import {
   diskUse,
@@ -7,7 +8,7 @@ import {
 } from './aggregation-memory.js'
 import { check, compare, fail, numeric, object, put, type Doc, type IndexKey } from './values.js'
 import { variable } from './array-expressions.js'
-import type { Timestamp } from './bson.js'
+import { Timestamp } from './bson.js'
 import { commandLet, expression, validateExpression } from './expressions.js'
 export interface Collation {
   locale: string
@@ -194,10 +195,25 @@ function resolve(c: Collation) {
 }
 // Installed by the Node listener. Embedded and browser operations use an empty role list.
 export const roleContext: { current?: () => Doc[] | undefined } = {}
-export function constants(time: Timestamp, memory?: AggregationMemory) {
+export const writeTimestamp = Symbol('writeTimestamp')
+export function timestampSource(clock: Doc, bypass = false): (() => Timestamp) | undefined {
+  return bypass ? undefined : Reflect.get(clock, writeTimestamp)
+}
+
+// Only fresh document copies pass through here. Nested values and _id are literals.
+export function fillEmptyTimestamps(row: Doc, reserve?: () => Timestamp) {
+  if (reserve)
+    for (const key of Object.keys(row)) {
+      const value = row[key]
+      if (key !== '_id' && value instanceof Timestamp && value.isZero()) row[key] = reserve()
+    }
+  return row
+}
+export function constants(time: Timestamp, memory?: AggregationMemory, reserve?: () => Timestamp) {
   return {
     NOW: new Date(),
     CLUSTER_TIME: time,
+    ...(reserve && { [writeTimestamp]: reserve }),
     ...(memory && {
       [aggregationMemory]: memory.current,
       [pipelineLimit]: memory.pipelineLengthLimit,
@@ -214,6 +230,12 @@ export function variables(
   kind: 'read' | 'find' | 'write' = 'read',
 ) {
   const vars: Doc = {}
+  if (
+    Reflect.get(options, 'apiStrict') === true ||
+    Reflect.has(options, strictApi) ||
+    (clock && Reflect.has(clock, strictApi))
+  )
+    Reflect.set(vars, strictApi, true)
   Reflect.set(
     vars,
     diskUse,

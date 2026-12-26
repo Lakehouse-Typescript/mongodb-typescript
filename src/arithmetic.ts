@@ -5,8 +5,13 @@ import { check, numberParts, numeric, type } from './values.js'
 type Op = '$add' | '$subtract' | '$multiply' | '$divide' | '$mod'
 const abs = (n: bigint) => (n < 0n ? -n : n)
 const power = (exp: number) => 10n ** BigInt(exp)
-export function decimalResult(coefficient: bigint, exp: number, sticky = false) {
-  const negative = coefficient < 0n
+export function decimalResult(
+  coefficient: bigint,
+  exp: number,
+  sticky = false,
+  negativeZero = false,
+) {
+  const negative = coefficient < 0n || (coefficient === 0n && negativeZero)
   let n = abs(coefficient)
   const drop = Math.max(0, String(n).length - 34, -6176 - exp)
   if (drop) {
@@ -26,11 +31,28 @@ export function decimalResult(coefficient: bigint, exp: number, sticky = false) 
   return Decimal128.fromString(sign + n + 'E' + exp)
 }
 function decimal(op: Op, a: any, b: any): Decimal128 {
-  if ([a, b].some((v) => /Infinity|NaN/.test(String(v))))
-    return Decimal128.fromString(String(floating(op, Number(a), Number(b))))
-  const x = numberParts(type(a) === 'double' ? doubleDecimal(Number(a)) : a),
-    y = numberParts(type(b) === 'double' ? doubleDecimal(Number(b)) : b)
-  if (op === '$multiply') return decimalResult(x.digits * y.digits, x.exp + y.exp)
+  const leftValue = type(a) === 'double' ? doubleDecimal(Number(a)) : a
+  const rightValue = type(b) === 'double' ? doubleDecimal(Number(b)) : b
+  const as = String(leftValue),
+    bs = String(rightValue)
+  if (/Infinity|NaN/.test(as) || /Infinity|NaN/.test(bs)) {
+    // For sums and products involving infinity, only the other operand's
+    // sign and zero status matter. Finite decimals can exceed double range.
+    const operand = (value: string) =>
+      (op === '$add' || op === '$subtract' || op === '$multiply') && !/Infinity|NaN/.test(value)
+        ? Number(numberParts(value).digits)
+        : Number(value)
+    return Decimal128.fromString(String(floating(op, operand(as), operand(bs))))
+  }
+  const x = numberParts(as),
+    y = numberParts(bs)
+  if (op === '$multiply')
+    return decimalResult(
+      x.digits * y.digits,
+      x.exp + y.exp,
+      false,
+      as.startsWith('-') !== bs.startsWith('-'),
+    )
   if (op === '$divide') {
     check(y.digits !== 0n, 'Division by zero', 2)
     const shift = 36 + String(abs(y.digits)).length - String(abs(x.digits)).length
@@ -52,6 +74,8 @@ function decimal(op: Op, a: any, b: any): Decimal128 {
   return decimalResult(
     op === '$add' ? left + right : op === '$subtract' ? left - right : left % right,
     exp,
+    false,
+    left === 0n && as.startsWith('-') && (op === '$mod' || bs.startsWith('-') === (op === '$add')),
   )
 }
 function floating(op: Op, x: number, y: number) {

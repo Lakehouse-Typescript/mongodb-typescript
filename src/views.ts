@@ -1,3 +1,5 @@
+import { strictApi } from './api-index.js'
+import { strictPipeline } from './api-pipeline.js'
 import { naturalRows } from './clustered.js'
 import { checkPipeline } from './pipeline-limits.js'
 import { setupSort } from './sort-budget.js'
@@ -65,6 +67,7 @@ export function documents(
       joinReader(state, source, stages, graph)
   }
   const steps = t.options.pipeline ?? []
+  if (Reflect.has(vars, strictApi)) strictPipeline(steps)
   checkPipeline(steps, vars)
   const stage = sourceStage(steps, true)
   const rows = lookup(t.options.viewOn, checking, stage)

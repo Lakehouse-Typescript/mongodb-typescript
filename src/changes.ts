@@ -211,6 +211,19 @@ export class Journal {
       this.#initialTime
     )
   }
+  // $currentDate can allocate several ticks before one commit. Keep them
+  // separate from the published snapshot until the write becomes visible.
+  #reserved?: Timestamp
+  #afterReservations(time: Timestamp) {
+    return this.#reserved && this.#reserved.compare(time) > 0 ? this.#reserved : time
+  }
+  readonly #reserve = () => {
+    this.#reserved = nextTime(this.#afterReservations(this.time))
+    return this.#reserved
+  }
+  clock(time = this.time): ReturnType<typeof constants> {
+    return constants(time, this.memory, this.#reserve)
+  }
   committedTime?: () => Timestamp
   committedState(name: string, state: State) {
     const at = this.committedTime?.()
@@ -266,7 +279,7 @@ export class Journal {
     for (const changes of batches) {
       if (!changes.length) continue
       const wallTime = new Date()
-      const clusterTime = nextTime(operationTime, wallTime)
+      const clusterTime = nextTime(this.#afterReservations(operationTime), wallTime)
       operationTime = clusterTime
       for (const change of changes) {
         const size = calculateObjectSize(change) + 64
@@ -287,7 +300,8 @@ export class Journal {
   }
   prepareCommit(batches: Mutation[][], retry?: RetryRecord) {
     let history = this.prepareBatches(batches)
-    if (history === this.current) history = { ...history, operationTime: nextTime(this.time) }
+    if (history === this.current)
+      history = { ...history, operationTime: nextTime(this.#afterReservations(this.time)) }
     const row = retry ?? this.retries.transaction(batches[0]?.[0])
     if (row) history.retries = replaceRetry(this.current.retries, row)
     return history

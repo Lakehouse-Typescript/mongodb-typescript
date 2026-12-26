@@ -146,6 +146,30 @@ test('standalone and opt-out modes preserve ordinary driver writes', async (t) =
   await assert.rejects(startServer({ retryWrites: true }), { code: 72 })
 })
 
+test('retrying a timestamped update returns the original clock values and counter', async (t) => {
+  const { client, server } = await wire(t)
+  const db = client.db()
+  const tick = { $type: 'timestamp' }
+  const request = fam(1, {
+    upsert: true,
+    update: { $currentDate: { a: tick, b: tick, when: false }, $inc: { n: 1 } },
+  })
+  await client.withSession({ causalConsistency: false }, async (session) => {
+    const send = command(db, session)
+    const first = await send(request, 1)
+    const committed = server.db.operationTime
+    assert.ok(first.value.a.compare(first.value.b) < 0)
+    assert.ok(first.value.b.toBigInt() < committed.toBigInt())
+    assert.ok(first.value.when instanceof Date)
+    const replay = await send(request, 1)
+    assert.deepEqual(replay.value, first.value)
+    assert.deepEqual(server.db.operationTime, committed)
+    const next = await send(request, 2)
+    assert.ok(next.value.a.toBigInt() > committed.toBigInt())
+    assert.equal(next.value.n, 2)
+  })
+})
+
 test('mixed statements replay by ID and only applied writes are remembered', async (t) => {
   const { client, server } = await wire(t)
   const db = client.db()

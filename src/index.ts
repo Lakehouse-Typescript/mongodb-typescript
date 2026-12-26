@@ -1,3 +1,10 @@
+export type { ReIndexOptions, ReIndexResult } from './reindex.js'
+export type { CollectionIdentity } from './collection-uuid.js'
+export type {
+  ValidateDBMetadataOptions,
+  ValidateDBMetadataResult,
+  ApiVersionError,
+} from './api-metadata.js'
 export type { ClusteredIndex } from './clustered.js'
 export * from './gridfs.js'
 export type {
@@ -70,11 +77,13 @@ export {
 export { MongoDB, type OpenOptions, type MemoryOptions } from './database.js'
 export {
   Collection,
+  type CollectionReader,
   BulkWriteError,
   type CollectionOptions,
   type BulkResult,
   type ModifyOptions,
   type ModifyResult,
+  type InsertOptions,
   type UpdateOptions,
   type WithId,
   type Id,

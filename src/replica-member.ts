@@ -25,6 +25,7 @@ export interface ReplicaMemberOptions extends PeerConfig, ClientOptions {
   bindHost?: string
   database?: string
   tls?: ServerTLS
+  requireApiVersion?: boolean
   compressors?: readonly import('./wire-compression.js').WireCompressor[]
   auth?: Omit<ServerAuth, 'storePath'>
   logicalSessionRefreshMillis?: number
@@ -180,6 +181,7 @@ export async function startReplicaMember(options: ReplicaMemberOptions) {
         database,
         port: members[id].port,
         compressors: options.compressors,
+        requireApiVersion: options.requireApiVersion,
         tls,
         logicalSessionRefreshMillis,
         transactions: true,

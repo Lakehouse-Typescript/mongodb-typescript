@@ -139,7 +139,14 @@ export function validateRouting(c: ShardCatalog) {
             c.shards.some((s) => s._id === copy.shard) &&
             !used.has(copy.shard) &&
             Number.isSafeInteger(copy.indexes) &&
-            copy.indexes >= 0,
+            copy.indexes >= 0 &&
+            (copy.unstableIndexes === undefined ||
+              (Array.isArray(copy.unstableIndexes) &&
+                copy.unstableIndexes.length <= copy.indexes &&
+                new Set(copy.unstableIndexes).size === copy.unstableIndexes.length &&
+                copy.unstableIndexes.every(
+                  (name: unknown) => typeof name === 'string' && name.length,
+                ))),
           'Invalid empty collection copy',
           14,
         )
@@ -295,15 +302,23 @@ export function administer(
     return {}
   }
   if (op === 'enableSharding' || op === 'movePrimary') {
+    if (op === 'movePrimary') {
+      check(Object.hasOwn(cmd, 'to'), 'Missing movePrimary.to', 40414)
+      check(
+        typeof cmd.to === 'string' && typeof ns === 'string',
+        'Expected database and shard names',
+        14,
+      )
+    }
     checkDatabaseName(ns)
     check(!['admin', 'config', 'local'].includes(ns), 'Reserved database', 73)
     const d = c.databases.find((d) => d._id === ns)
+    check(d || op !== 'movePrimary', 'Database not found', 26)
     const to = shard(c, op === 'movePrimary' ? cmd.to : (cmd.primaryShard ?? primary(c, ns)))
     if (d) {
       check(op === 'movePrimary' || d.primary === to, 'Database already has another primary', 48)
       d.primary = to
     } else {
-      check(op !== 'movePrimary', 'Database not found', 26)
       c.databases.push({ _id: ns, primary: to })
     }
     return {}

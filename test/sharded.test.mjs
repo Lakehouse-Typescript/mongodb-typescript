@@ -37,6 +37,72 @@ async function counts(cluster) {
     cluster.shards.map(async (s) => (await s.stats()).find((d) => d.ns === ns)?.count ?? 0),
   )
 }
+test('write previews preserve shard-local stages and counts without changing the collection', async (t) => {
+  const { admin, db, coll } = await setup(t)
+  await split(admin)
+  const rows = [-2, -1, 1, 2, 3].map((x) => ({ _id: x, x, n: 0 }))
+  await coll.insertMany(rows)
+  await admin.command({ moveChunk: ns, find: { x: 1 }, to: 'shard1' })
+  const explain = (body, verbosity = 'executionStats') => db.command({ explain: body, verbosity })
+  const change = { update: 'items', updates: [{ q: {}, u: { $inc: { n: 1 } }, multi: true }] }
+  const planner = await explain(change, 'queryPlanner')
+  assert.equal(planner.queryPlanner.winningPlan.stage, 'SHARD_WRITE')
+  assert.equal(planner.executionStats, undefined)
+  const plan = await explain(change, 'allPlansExecution')
+  assert.equal(plan.queryPlanner.winningPlan.stage, 'SHARD_WRITE')
+  assert.deepEqual(
+    plan.queryPlanner.winningPlan.shards.map((s) => s.winningPlan.stage),
+    ['UPDATE', 'UPDATE'],
+  )
+  const stats = plan.executionStats
+  assert.equal(stats.totalDocsExamined, 5)
+  assert.equal(stats.executionStages.stage, 'SHARD_WRITE')
+  assert.deepEqual(
+    stats.executionStages.shards.map((s) => [s.shardName, s.executionStages.nWouldModify]),
+    [
+      ['shard0', 2],
+      ['shard1', 3],
+    ],
+  )
+  assert.deepEqual(
+    stats.allPlansExecution.map((s) => s.shardName),
+    ['shard0', 'shard1'],
+  )
+  const removal = await explain({ delete: 'items', deletes: [{ q: {}, limit: 0 }] })
+  assert.deepEqual(
+    removal.executionStats.executionStages.shards.map((s) => s.executionStages.nWouldDelete),
+    [2, 3],
+  )
+  const image = await explain({
+    findAndModify: 'items',
+    query: { x: 2 },
+    update: { $inc: { n: 2 } },
+    new: true,
+  })
+  assert.equal(image.queryPlanner.winningPlan.stage, 'SINGLE_SHARD')
+  assert.deepEqual(
+    image.executionStats.executionStages.shards.map((s) => s.shardName),
+    ['shard1'],
+  )
+  const replace = await explain({
+    update: 'items',
+    updates: [{ q: { x: -2 }, u: { x: -2, n: 4 }, upsert: true }],
+  })
+  assert.deepEqual(
+    replace.queryPlanner.winningPlan.shards.map((s) => s.shardName),
+    ['shard0'],
+  )
+  const twoPhase = await explain({
+    update: 'items',
+    updates: [{ q: { n: 0 }, u: { $inc: { n: 2 } } }],
+  })
+  assert.equal(twoPhase.queryPlanner.winningPlan.inputStage.winningPlan.stage, 'SHARD_MERGE')
+  assert.equal(twoPhase.executionStats.inputStage.nReturned, 2)
+  assert.equal(twoPhase.executionStats.executionStages.shards.length, 1)
+  assert.equal(twoPhase.executionStats.executionStages.shards[0].executionStages.nWouldModify, 0)
+  assert.deepEqual(await coll.find().sort({ x: 1 }).toArray(), rows)
+})
+
 test('router moves ranges between independent processes and persists the cutover', async (t) => {
   const { admin, cluster, coll, client, open, close, directory } = await setup(t)
   const session = client.startSession()

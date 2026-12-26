@@ -1,3 +1,4 @@
+import { planningTable } from './api-index.js'
 import { double } from './arithmetic.js'
 import { aggregationPath, writePath } from './aggregation-path.js'
 import { constant, truth, validateExpression } from './expressions.js'
@@ -118,6 +119,7 @@ export function geoNear(
     check(spec.key, 'Time-series $geoNear requires a key', 5892921)
     check(spec.query === undefined, 'Use $match for time-series queries', 1938439)
   }
+  t = planningTable(t, vars)
   const path = spec.key ?? geoPath(t)
   const metric = t.series && !metadataPath(path, t.options.timeseries?.metaField)
   if (metric) check(!location, 'Time-series metrics do not support includeLocs', 5860208)

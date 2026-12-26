@@ -116,6 +116,7 @@ async function open(input: Extract<ToMember, { action: 'open' }>) {
       port,
       tls,
       compressors: options.compressors,
+      requireApiVersion: options.requireApiVersion,
       logicalSessionRefreshMillis,
       transactions: true,
       client,

@@ -3,6 +3,9 @@ import { cmp } from './options.js'
 import { arrayIndex, check, numeric, object, own, type Doc } from './values.js'
 
 function sortValue(item: any, parts: string[]) {
+  // Only a document contributes named sort keys. Once inside a document,
+  // a numeric path component can select an element of a nested array.
+  if (!object(item)) return null
   for (const name of parts) {
     if (!object(item) && !(Array.isArray(item) && arrayIndex(name))) return null
     item = own(item, name)

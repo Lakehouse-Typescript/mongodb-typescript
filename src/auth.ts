@@ -1,9 +1,10 @@
+import { authorizeUUID, uuidReads } from './collection-uuid.js'
 import { modelsFromCommand } from './client.js'
 import { manageRoles, roleCommand } from './role-commands.js'
 import { permits } from './roles.js'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { roleContext } from './options.js'
-import { Binary, hex } from './bson.js'
+import { Binary, hex, UUID } from './bson.js'
 import type { Socket } from 'node:net'
 import type { Connection } from './operations.js'
 import { Authentication, type Principal } from './scram.js'
@@ -35,9 +36,10 @@ const collectionActions = new Map(
     collMod: 'collMod',
     convertToCapped: 'convertToCapped',
     validate: 'validate',
+    reIndex: 'reIndex',
   }),
 )
-const publicCommands = new Set(['ping', 'buildinfo'])
+const publicCommands = new Set(['ping', 'buildinfo', 'listcommands'])
 function requireAccess(ok: unknown): asserts ok {
   check(ok, 'Not authorized to execute this command', 13)
 }
@@ -177,12 +179,21 @@ function authorize(account: Principal, cmd: Doc, db: string, op: string): void {
     }
     return
   }
+  if (name instanceof UUID && uuidReads.has(op)) {
+    requireAccess(permits(account, 'useUUID'))
+    // Authorize the name from the read snapshot, including after a rename.
+    Reflect.set(cmd, authorizeUUID, (coll: string) =>
+      access(account, collectionActions.get(op)!, db, coll),
+    )
+    return
+  }
   const readableView =
     (op === 'create' || op === 'collMod') &&
     typeof name === 'string' &&
     permits(account, 'find', db, name)
   if (op === 'aggregate' || readableView)
     pipeline(account, db, name, cmd.pipeline, cmd.bypassDocumentValidation)
+  if (op === 'validateDBMetadata') return access(account, 'validate', cmd.db ?? '', '')
   if (op === 'currentOp') return requireAccess(permits(account, 'inprog'))
   if (op === 'killOp') return requireAccess(permits(account, 'killop'))
   if (op === 'setQuerySettings' || op === 'removeQuerySettings')

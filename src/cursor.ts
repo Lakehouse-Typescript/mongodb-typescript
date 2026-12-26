@@ -1,3 +1,4 @@
+import type { CollectionIdentity } from './collection-uuid.js'
 import type { QueryExecution } from './query-stats.js'
 import { internalDepth } from './bson-depth.js'
 import { resultDepth, copyResult } from './limits.js'
@@ -11,7 +12,7 @@ import { findProjector, idEquality, type FindMetadata } from './find-options.js'
 import type { Plan, Table } from './indexes.js'
 import { scanRows, type FindStream } from './find-scan.js'
 
-export interface FindOptions extends QueryOptions {
+export interface FindOptions extends QueryOptions, CollectionIdentity {
   min?: Doc
   max?: Doc
   returnKey?: boolean

@@ -1,3 +1,4 @@
+import { expectUUID } from './collection-uuid.js'
 import { naturalRows } from './clustered.js'
 import { Binary, UUID, calculateObjectSize } from './bson.js'
 import { created, type Mutation } from './changes.js'
@@ -5,7 +6,7 @@ import { addIndex, store, table, type State, type Table } from './indexes.js'
 import { expandedCollation } from './options.js'
 import { byteLength } from './utf8.js'
 import { listedIndex } from './statistics.js'
-import { check, equal, MongoError } from './values.js'
+import { check, MongoError } from './values.js'
 
 export interface RenameOptions {
   dropTarget?: boolean | UUID
@@ -84,24 +85,6 @@ export function parseRename(
   return { from, to, dropTarget, collectionUUID }
 }
 
-export function expectUUID(state: State, { db, coll }: Namespace, expected: UUID) {
-  const matches = (t: Table) => !t.options.viewOn && !t.series && equal(t.uuid, expected)
-  const actual = state.get(coll)
-  if (actual && matches(actual)) return
-  let actualCollection: string | null = null
-  for (const [name, t] of state)
-    if (matches(t)) {
-      actualCollection = name
-      break
-    }
-  throw new MongoError(361, 'Collection UUID does not match that specified', {
-    codeName: 'CollectionUUIDMismatch',
-    db,
-    collectionUUID: expected,
-    expectedCollection: coll,
-    actualCollection,
-  })
-}
 function resolve(
   sourceState: State,
   targetState: State,

@@ -1,3 +1,4 @@
+import type { CollectionIdentity } from './collection-uuid.js'
 import { indexUsage } from './metrics.js'
 import type { CappedLimit } from './capped.js'
 import type { TimeSeriesModification } from './timeseries.js'
@@ -6,10 +7,13 @@ import { resolveIndex, type Table, type CreateOptions } from './indexes.js'
 import { ttlSeconds, type Expiration } from './ttl.js'
 import { check, clone, MongoError, numeric, object, type Doc, type IndexKey } from './values.js'
 
-export interface ModifyCollectionOptions extends Omit<
-  CreateOptions,
-  'timeseries' | 'expireAfterSeconds' | 'capped' | 'size' | 'max' | 'clusteredIndex'
-> {
+export interface ModifyCollectionOptions
+  extends
+    CollectionIdentity,
+    Omit<
+      CreateOptions,
+      'timeseries' | 'expireAfterSeconds' | 'capped' | 'size' | 'max' | 'clusteredIndex'
+    > {
   cappedSize?: CappedLimit
   cappedMax?: CappedLimit
   timeseries?: TimeSeriesModification

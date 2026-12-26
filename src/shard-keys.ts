@@ -1,5 +1,5 @@
 import { randomInput, sampleRows } from './sample.js'
-import { expectUUID } from './rename.js'
+import { expectUUID } from './collection-uuid.js'
 import { expandedCollation, type Collation } from './options.js'
 import { Long, MaxKey, MinKey, ObjectId, UUID } from './bson.js'
 import { addIndex, copyTable, type State, type Table } from './indexes.js'

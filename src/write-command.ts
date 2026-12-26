@@ -1,9 +1,19 @@
+import { validateArrayFilters } from './update.js'
+import { strictApi } from './api-index.js'
 import { statementIds } from './retry-writes.js'
 import { validateCommandOptions } from './catalog.js'
 import { explainModify, modifyRequest, type Collection, type ModifyOptions } from './collection.js'
 import { explainModification } from './explain.js'
 import { writeClock } from './modify-command.js'
 import { check, numeric, object, type Doc } from './values.js'
+
+// UUID mismatches have a code name at the command level. In a write
+// batch MongoDB sends just the numeric code and the namespace details.
+export function writeErrorDetails(code: number, details: Doc) {
+  if (code !== 361) return details
+  const { codeName: _, ...fields } = details
+  return fields
+}
 
 const fields = [
   'ordered',
@@ -52,12 +62,12 @@ function parse(cmd: Doc, transaction: boolean, explain: boolean): Write[] {
   check(Array.isArray(entries), 'Expected an array of statements', 14)
   check(cmd.ordered == null || typeof cmd.ordered === 'boolean', 'Expected boolean ordered', 14)
   check(cmd.let == null || object(cmd.let), 'Expected a let document', 14)
-  for (const flag of ['bypassDocumentValidation', 'bypassEmptyTsReplacement'])
-    check(
-      cmd[flag] == null || typeof cmd[flag] === 'boolean' || numeric(cmd[flag]),
-      'Expected boolean ' + flag,
-      14,
-    )
+  const bypass = cmd.bypassDocumentValidation
+  check(
+    bypass == null || typeof bypass === 'boolean' || numeric(bypass),
+    'Expected boolean bypassDocumentValidation',
+    14,
+  )
   statementIds(cmd, entries.length)
   const clock = cmd.runtimeConstants == null ? undefined : writeClock(cmd.runtimeConstants)
   const allowed = remove ? deleteFields : updateFields
@@ -75,6 +85,8 @@ function parse(cmd: Doc, transaction: boolean, explain: boolean): Write[] {
       )
     check(entry.collation == null || object(entry.collation), 'Expected a collation document', 14)
     const options: ModifyOptions = {
+      bypassEmptyTsReplacement: cmd.bypassEmptyTsReplacement,
+      ...((cmd.apiStrict || Reflect.has(cmd, strictApi)) && { [strictApi]: true }),
       hint: object(entry.hint) && !Object.keys(entry.hint).length ? undefined : entry.hint,
       collation:
         entry.collation && Object.keys(entry.collation).length ? entry.collation : undefined,
@@ -106,12 +118,7 @@ function parse(cmd: Doc, transaction: boolean, explain: boolean): Write[] {
       }
     check(entry.sort == null || object(entry.sort), 'Expected a sort document', 14)
     check(explain || !entry.multi || entry.sort == null, 'Multi-update cannot specify sort', 9)
-    if (entry.arrayFilters != null)
-      check(
-        Array.isArray(entry.arrayFilters) && entry.arrayFilters.every(object),
-        'Expected array filter documents',
-        14,
-      )
+    validateArrayFilters(entry.arrayFilters)
     options.sort = entry.sort && Object.keys(entry.sort).length ? entry.sort : undefined
     options.arrayFilters = entry.arrayFilters ?? undefined
     options.upsert = entry.upsert ?? false

@@ -1,3 +1,19 @@
+import { strictApi } from './api-index.js'
+import {
+  CollectionUUIDMismatch,
+  parseCollectionUUID,
+  readByUUID,
+  authorizeUUID,
+  uuidReads,
+} from './collection-uuid.js'
+import {
+  metadataCatalog,
+  metadataOptions,
+  routedMetadata,
+  validateMetadata,
+} from './api-metadata.js'
+import { listCommands } from './command-catalog.js'
+import { apiParameters, matchApi } from './stable-api.js'
 import { totalmem } from 'node:os'
 import { queryStatsRouter, type QueryExecution } from './query-stats.js'
 import {
@@ -57,8 +73,8 @@ import { streamOptions, wireRead, type ChangeStream } from './changes.js'
 import { FileCommitError } from './file.js'
 import { Transactions, commitConcern } from './transactions.js'
 import { bulkCommand } from './bulk-command.js'
-import { Double, Long, Timestamp, calculateObjectSize } from './bson.js'
-import { explainWrite, writeOperations } from './write-command.js'
+import { Binary, Double, Long, Timestamp, calculateObjectSize } from './bson.js'
+import { explainWrite, writeOperations, writeErrorDetails } from './write-command.js'
 import { modifyCommand } from './modify-command.js'
 import { BulkWriteError, buildIndexes } from './collection.js'
 import {
@@ -72,6 +88,143 @@ import {
 import { transactionIdentity } from './transaction-state.js'
 import { MongoError, check, clone, fail, object, numeric, type Doc } from './values.js'
 import { maxMessage } from './protocol.js'
+const identityCommands = new Set([
+  'find',
+  'aggregate',
+  'insert',
+  'update',
+  'delete',
+  'createIndexes',
+  'dropIndexes',
+  'collMod',
+  'drop',
+])
+const noIdentity = new Set([
+  'create',
+  'distinct',
+  'count',
+  'findAndModify',
+  'findandmodify',
+  'listIndexes',
+  'collStats',
+  'collstats',
+  'dataSize',
+  'bulkWrite',
+  'explain',
+])
+
+const nameOnlyCommands = new Set([
+  'aggregate',
+  'insert',
+  'update',
+  'delete',
+  'findAndModify',
+  'findandmodify',
+  'create',
+  'drop',
+  'createIndexes',
+  'dropIndexes',
+  'collMod',
+  'collStats',
+  'collstats',
+  'listSearchIndexes',
+  'createSearchIndexes',
+  'updateSearchIndex',
+  'dropSearchIndex',
+])
+const namespaceCommands = new Set([
+  'reIndex',
+  'convertToCapped',
+  'cloneCollectionAsCapped',
+  'planCacheClear',
+  'planCacheClearFilters',
+  'planCacheSetFilter',
+  'planCacheListFilters',
+])
+
+function validateReadTarget(cmd: Doc, router: boolean, explain = false) {
+  const op = Object.keys(cmd)[0],
+    target = cmd[op]
+  if (typeof target === 'string') return
+  const uuid = target instanceof Binary && target.sub_type === 4
+  if (uuidReads.has(op)) {
+    // Some commands validate a namespace before they decode the binary subtype.
+    const namespaceFirst = router
+      ? op !== 'listIndexes' && !(explain && op === 'count')
+      : explain && (op === 'count' || op === 'distinct')
+    if (namespaceFirst) fail(73, 'Expected a collection name')
+    check(
+      uuid,
+      'Expected a collection name or BSON UUID',
+      !router && (op === 'count' || op === 'distinct') ? 73 : 14,
+    )
+    parseCollectionUUID(target)
+    if (explain && op === 'listIndexes') fail(20, 'Cannot explain listIndexes')
+    if (router) fail(op === 'listIndexes' ? 2 : 73, 'The router requires a collection name')
+    check(!explain, 'Providing collection UUID for explain is forbidden', 73)
+    check(
+      op !== 'find' || cmd.collectionUUID == null,
+      'A UUID target already identifies the collection',
+      72,
+    )
+  } else if (nameOnlyCommands.has(op)) {
+    if (op === 'aggregate' && numeric(target)) {
+      check(Number(target) === 1, 'Expected a collection name or 1', 2)
+      return
+    }
+    if (router && ['findAndModify', 'findandmodify', 'collStats', 'collstats'].includes(op))
+      fail(73, 'Expected a collection name')
+    check(uuid, 'Expected a collection name', 14)
+    fail(2, 'This command requires a collection name')
+  } else if (namespaceCommands.has(op)) fail(73, 'Expected a collection name')
+}
+
+function validateTimestampOption(cmd: Doc, router: boolean) {
+  if (!Object.hasOwn(cmd, 'bypassEmptyTsReplacement')) return
+  const op = Object.keys(cmd)[0]
+  check(op !== 'aggregate', 'Unknown aggregate option bypassEmptyTsReplacement', 40415)
+  if (!['insert', 'update', 'delete', 'findAndModify', 'findandmodify', 'bulkWrite'].includes(op))
+    return
+  const strict = cmd.apiStrict || Reflect.has(cmd, strictApi)
+  // A router validates the type first, then forwards strict API errors as
+  // individual write results for batches. Explain returns a command error.
+  const message = op + '.bypassEmptyTsReplacement is outside API version 1'
+  if (strict && !router) fail(323, message)
+  check(
+    typeof cmd.bypassEmptyTsReplacement === 'boolean',
+    'Expected boolean bypassEmptyTsReplacement',
+    14,
+  )
+  if (strict && (Reflect.has(cmd, strictApi) || op === 'findAndModify' || op === 'findandmodify'))
+    fail(323, message)
+}
+
+function validateIdentity(cmd: Doc, router: boolean) {
+  if (!Object.hasOwn(cmd, 'collectionUUID')) return
+  const op = Object.keys(cmd)[0]
+  check(!noIdentity.has(op), 'Unknown field ' + op + '.collectionUUID', 40415)
+  if (!identityCommands.has(op)) return
+  const id = parseCollectionUUID(cmd.collectionUUID)
+  if (id && op === 'aggregate') {
+    check(
+      !Object.hasOwn(cmd.pipeline?.[0] ?? {}, '$changeStream'),
+      'collectionUUID is not supported for a change stream',
+      4928900,
+    )
+    check(
+      cmd.aggregate !== 1,
+      'collectionUUID is not supported for a collectionless aggregation',
+      4928901,
+    )
+  }
+  if (
+    id &&
+    (cmd.apiStrict || Reflect.has(cmd, strictApi)) &&
+    !(router && ['insert', 'update', 'delete'].includes(op))
+  )
+    fail(323, op + '.collectionUUID is outside API version 1')
+}
+
 // Only errors raised while processing a live cursor carry a server retry label.
 const resumable = new Set([
   6, 7, 63, 89, 91, 133, 150, 189, 234, 262, 9001, 10107, 11600, 11602, 13435, 13436,
@@ -312,6 +465,28 @@ export class Commands {
     if (options.idleSessions !== false) rows.push(...this.#transactions.idle(this.host))
     return rows
   }
+  #checkContinuation(cursor: Batch | TailCursor | StreamCursor, cmd: Doc, session?: string) {
+    checkSession(cursor, session)
+    const activity = this.#activity.get(cursor)
+    if (!activity) return
+    try {
+      matchApi(cmd, activity.api, 'the cursor-creating command')
+    } catch (error) {
+      // A router discards the pinned cursor on a failed API check. A direct server keeps it.
+      if (this.router) {
+        const id = String(cmd.getMore)
+        if ('stream' in cursor) {
+          this.#release(this.#streams, id)
+          void cursor.stream.close()
+        } else if ('scan' in cursor) {
+          this.#release(this.#tails, id)
+          cursor.scan.close()
+        } else this.#release(this.#batches, id)
+      }
+      throw error
+    }
+    return activity
+  }
   #recordBatch(op: Running, response: Doc) {
     const id = response.id.toString()
     const cursor = this.#batches.get(id) ?? this.#streams.get(id) ?? this.#tails.get(id)
@@ -325,6 +500,7 @@ export class Commands {
         op.planSummary ??
         (stream || cmd.find ? 'COLLSCAN' : cmd.aggregate === 1 ? '' : 'QUEUED_DATA')
       activity = {
+        api: apiParameters(cmd),
         owner: op.connection?.uid,
         atClusterTime: response.atClusterTime,
         lsid: cmd.lsid ? sessionId(cmd.lsid) : undefined,
@@ -607,7 +783,7 @@ export class Commands {
     return { cursor: { id, ns: cursor.ns, [first ? 'firstBatch' : 'nextBatch']: batch } }
   }
   async #readTail(c: TailCursor, id: Long, first: boolean, cmd: Doc) {
-    const { scan, ns } = c
+    const { scan } = c
     const key = id.toString()
     check(first || cmd.maxTimeMS == null || scan.awaitData, 'getMore maxTimeMS requires awaitData')
     check(cmd.batchSize == null || numeric(cmd.batchSize), 'Expected a numeric batch size', 14)
@@ -627,7 +803,7 @@ export class Commands {
         c.expires = c.noCursorTimeout ? Infinity : Date.now() + 600000
         this.#tails.set(key, c)
       }
-      return { cursor: { id, ns, [first ? 'firstBatch' : 'nextBatch']: rows } }
+      return { cursor: { id, ns: c.ns, [first ? 'firstBatch' : 'nextBatch']: rows } }
     } catch (error) {
       this.#release(this.#tails, key)
       scan.close()
@@ -696,7 +872,17 @@ export class Commands {
   }
   async execute(cmd: Doc, connection?: Connection): Promise<Doc> {
     const registry = this.#root[operationRegistry]
-    const key = Object.keys(cmd)[0].toLowerCase()
+    const command = Object.keys(cmd)[0]
+    const key = command.toLowerCase()
+    if (
+      command === 'reIndex' ||
+      (command === 'explain' && object(cmd.explain) && Object.keys(cmd.explain)[0] === 'reIndex')
+    ) {
+      check(!this.router, 'Unknown command reIndex', 59)
+      check(command !== 'explain', 'Cannot explain reIndex', 20)
+      check(!Object.hasOwn(cmd, 'writeConcern'), 'Command does not support writeConcern', 72)
+      if (cmd.maxTimeMS !== undefined) commandTimeout(cmd.maxTimeMS)
+    }
     if (
       connection &&
       (key === 'hello' || key === 'ismaster') &&
@@ -733,6 +919,7 @@ export class Commands {
               'ismaster',
               'ping',
               'buildinfo',
+              'listcommands',
               'connectionstatus',
               'serverstatus',
               'endsessions',
@@ -848,7 +1035,8 @@ export class Commands {
       const cursor = id ? (this.#batches.get(id) ?? this.#tails.get(id)) : undefined
       const prior = cursor && this.#activity.get(cursor)?.atClusterTime
       const locks = this.#root[backupLock].backup
-      if (locks.gate && needsWriteLock(cmd)) await locks.waitForUnlock(op)
+      if (locks.gate && (needsWriteLock(cmd) || (command === 'reIndex' && !this.allowTransactions)))
+        await locks.waitForUnlock(op)
       const result = await this.#dispatch(cmd, op)
       const concern = cmd.writeConcern ?? (config && defaultWrite(config))
       if (
@@ -935,6 +1123,15 @@ export class Commands {
     const op = Object.keys(cmd)[0],
       name = cmd[op],
       database = cmd.$db
+    if (this.router) validateReadTarget(cmd, true)
+    validateTimestampOption(cmd, this.router)
+    validateIdentity(cmd, this.router)
+    if (!this.router) validateReadTarget(cmd, false)
+    if (op === 'explain' && object(name)) {
+      validateTimestampOption(name, this.router)
+      validateIdentity(name, this.router)
+      validateReadTarget(name, this.router, true)
+    }
     for (const [id, cursor] of this.#batches)
       if (cursor.expires < Date.now()) this.#release(this.#batches, id, 'timeout')
     for (const [id, c] of this.#tails)
@@ -1154,6 +1351,8 @@ export class Commands {
           },
         }
       }
+      case 'listcommands':
+        return listCommands(cmd, this.router)
       case 'buildinfo':
         return {
           version: '8.0.0-embedded',
@@ -1161,6 +1360,18 @@ export class Commands {
           bits: 64,
           maxBsonObjectSize: 16777216,
         }
+      case 'validatedbmetadata': {
+        check(op === 'validateDBMetadata', 'Unknown command ' + op, 59)
+        validateCommandOptions(cmd, ['apiParameters', 'db', 'collection'], false)
+        const options = metadataOptions({
+          apiParameters: cmd.apiParameters,
+          db: cmd.db,
+          collection: cmd.collection,
+        })
+        const routed = Reflect.get(cmd, routedMetadata)
+        if (routed) return routed(options)
+        return validateMetadata(metadataCatalog(MongoDB[catalogRoots](this.dbs), options), options)
+      }
       case 'listdatabases': {
         check(op === 'listDatabases', 'Unknown command ' + op, 59)
         check(database === 'admin', 'listDatabases requires the admin database', 13)
@@ -1275,6 +1486,7 @@ export class Commands {
         transaction ? { ...cmd, ordered: true } : cmd,
         transaction?.db ?? ((name) => this.#database(name)),
         retry,
+        this.router,
       )
       return {
         ...counts,
@@ -1363,7 +1575,7 @@ export class Commands {
         if (adminCatalog) Reflect.set(read, catalogRoots, () => MongoDB[catalogRoots](this.dbs))
       }
     }
-    const ns = database + '.' + name
+    let ns = database + '.' + name
     switch (op) {
       case 'dbHash':
       case 'dbhash': {
@@ -1415,8 +1627,7 @@ export class Commands {
         if (tail) {
           check(!transaction && tail.ns === database + '.' + cmd.collection, 'Cursor not found', 43)
           check(!tail.scan.busy, 'Cursor already in use', 143)
-          checkSession(tail, session)
-          operation.cursor = this.#activity.get(tail)
+          operation.cursor = this.#checkContinuation(tail, cmd, session)
           operation.interrupt = () => {
             tail.killed = true
             tail.scan.close()
@@ -1427,8 +1638,7 @@ export class Commands {
         if (live) {
           check(!transaction && live.ns === database + '.' + cmd.collection, 'Cursor not found', 43)
           check(!live.busy, 'Cursor already in use', 143)
-          checkSession(live, session)
-          operation.cursor = this.#activity.get(live)
+          operation.cursor = this.#checkContinuation(live, cmd, session)
           operation.interrupt = () => {
             live.killed = true
             void live.stream.close()
@@ -1457,7 +1667,7 @@ export class Commands {
           )
           fail(2, 'getMore maxTimeMS requires awaitData')
         }
-        checkSession(c, session)
+        this.#checkContinuation(c, cmd, session)
         try {
           if (c.source) c.source.db[checkBatch](c.source)
           return this.#take(c, size || Number.MAX_SAFE_INTEGER, false, false, Long.fromValue(name))
@@ -1496,6 +1706,11 @@ export class Commands {
       }
       case 'explain': {
         const operation = Object.keys(name)[0]
+        if (
+          name.collectionUUID != null &&
+          ['insert', 'createIndexes', 'dropIndexes', 'collMod', 'drop'].includes(operation)
+        )
+          fail(20, 'Command cannot be explained')
         if (operation === 'update' || operation === 'delete')
           return explainWrite(
             db.collection(name[operation]),
@@ -1527,7 +1742,13 @@ export class Commands {
             ? name.aggregate === 1
               ? db.aggregate(name.pipeline, name)
               : db.collection(name.aggregate).aggregate(name.pipeline, name)
-            : db.collection(name.find).find(name.filter, name)
+            : // A find explain parses the UUID but does not open the guarded cursor.
+              db
+                .collection(name.find)
+                .find(
+                  name.filter,
+                  name.collectionUUID == null ? name : { ...name, collectionUUID: undefined },
+                )
         const plan = await cursor.explain(cmd.verbosity ?? 'executionStats')
         const description = explain(plan, name, cmd.verbosity)
         if (this.router && plan.stage === 'QUERY_STATS')
@@ -1585,6 +1806,17 @@ export class Commands {
         await db.aggregate(cmd.pipeline, cmd).toArray(),
         cmd.cursor?.batchSize,
       )
+    if (op === 'reIndex') {
+      check(
+        name.length && !name.startsWith('.') && !name.includes('\0'),
+        'Invalid collection name',
+        73,
+      )
+      check(!this.allowTransactions, 'reIndex requires a standalone server', 20)
+      check(!name.includes('$'), 'Collection does not exist', 26)
+      const options = { maxTimeMS: cmd.maxTimeMS, [wireOperation]: operation }
+      return db.collection(name).reIndex(options)
+    }
     if (op === 'validate') {
       check(!cmd.apiStrict, 'validate is outside API version 1', 323)
       check(!Object.hasOwn(cmd, 'writeConcern'), 'Command does not support writeConcern', 72)
@@ -1599,6 +1831,111 @@ export class Commands {
         checkpoint: this.#checkpoints.get(database),
       })
       return { ...report, ok: new Double(1) }
+    }
+    if (uuidReads.has(op) || op === 'aggregate') {
+      const named = typeof name === 'string' ? db.collection(name) : undefined
+      const c =
+        named ??
+        db[readByUUID](name, (coll) => {
+          Reflect.get(cmd, authorizeUUID)?.(coll)
+          ns = database + '.' + coll
+          cmd[op] = coll
+        })
+      switch (op) {
+        case 'listIndexes': {
+          const indexes = await c.indexes()
+          return this.#batch(
+            session,
+            ns,
+            indexes.map((x) => ({ v: 2, ...x })),
+            cmd.cursor?.batchSize,
+          )
+        }
+        case 'find':
+        case 'aggregate': {
+          const find = op === 'find'
+          if (find) {
+            for (const field of ['filter', 'projection', 'sort'])
+              check(
+                cmd[field] === undefined || object(cmd[field]),
+                'Expected a document for ' + field,
+                14,
+              )
+            for (const field of ['skip', 'limit', 'batchSize'])
+              if (Object.hasOwn(cmd, field)) cmd[field] = findSize(cmd[field], field)
+            if (cmd.sort && !Object.keys(cmd.sort).length) delete cmd.sort
+            for (const field of [
+              'tailable',
+              'awaitData',
+              'singleBatch',
+              'noCursorTimeout',
+              'allowDiskUse',
+            ])
+              check(
+                cmd[field] === undefined || typeof cmd[field] === 'boolean',
+                'Expected a boolean ' + field,
+                14,
+              )
+            if (cmd.tailable)
+              return this.#readTail(
+                {
+                  get ns() {
+                    return ns
+                  },
+                  session,
+                  scan: c[openTail](cmd.filter, cmd),
+                  noCursorTimeout: cmd.noCursorTimeout,
+                  expires: 0,
+                },
+                this.#root[operationRegistry].cursorId(),
+                true,
+                cmd,
+              )
+          }
+          const source = new BatchSource(db, this.router)
+          Reflect.set(cmd, batchSource, source)
+          const cursor = find ? c.find(cmd.filter, cmd) : named!.aggregate(cmd.pipeline, cmd)
+          const { reader, plan, rows, execution } = await cursor[findBatch]()
+          const key = plan.keyPattern
+          operation.planSummary = key
+            ? 'IXSCAN { ' +
+              Object.entries(key)
+                .map(([name, value]) => name + ': ' + value)
+                .join(', ') +
+              ' }'
+            : plan.stage
+          if (reader) {
+            source.reader = reader
+            // A transaction owns an isolated database that includes its staged writes.
+            source.live = !!transaction || (!this.router && !Reflect.has(cmd, readPoint))
+            source.noCursorTimeout = cmd.noCursorTimeout
+          }
+          const depth = resultDepth(this.#root[aggregationMemory].maxBSONDepth)
+          const closed =
+            find &&
+            (cmd.singleBatch ||
+              !source.name ||
+              plan.stage === 'EOF' ||
+              (cmd.batchSize === 0 && emptyFind(cmd.filter ?? {})))
+          return this.#batch(
+            session,
+            ns,
+            find ? rows.map(clone) : rows.map((row) => copyResult(row, depth)),
+            find ? cmd.batchSize : cmd.cursor?.batchSize,
+            closed,
+            source,
+            execution,
+          )
+        }
+        case 'count':
+          return { n: await c.count(cmd.query, cmd) }
+        case 'distinct': {
+          const values = await c.distinct(cmd.key, cmd.query, cmd)
+          return {
+            values: values.length && values[0] === undefined ? DistinctArray.from(values) : values,
+          }
+        }
+      }
     }
     check(typeof name === 'string', 'Unknown command ' + op, 59)
     const c = retry ? db[retryCollection](name, retry) : db.collection(name)
@@ -1622,90 +1959,8 @@ export class Commands {
       case 'collMod':
         return db.modifyCollection(name, cmd)
       case 'drop':
-        check(await db.dropCollection(name), 'Namespace not found', 26)
+        check(await db.dropCollection(name, cmd), 'Namespace not found', 26)
         return { ns }
-      case 'find':
-      case 'aggregate': {
-        const find = op === 'find'
-        if (find) {
-          for (const field of ['filter', 'projection', 'sort'])
-            check(
-              cmd[field] === undefined || object(cmd[field]),
-              'Expected a document for ' + field,
-              14,
-            )
-          for (const field of ['skip', 'limit', 'batchSize'])
-            if (Object.hasOwn(cmd, field)) cmd[field] = findSize(cmd[field], field)
-          if (cmd.sort && !Object.keys(cmd.sort).length) delete cmd.sort
-          for (const field of [
-            'tailable',
-            'awaitData',
-            'singleBatch',
-            'noCursorTimeout',
-            'allowDiskUse',
-          ])
-            check(
-              cmd[field] === undefined || typeof cmd[field] === 'boolean',
-              'Expected a boolean ' + field,
-              14,
-            )
-          if (cmd.tailable)
-            return this.#readTail(
-              {
-                ns,
-                session,
-                scan: c[openTail](cmd.filter, cmd),
-                noCursorTimeout: cmd.noCursorTimeout,
-                expires: 0,
-              },
-              this.#root[operationRegistry].cursorId(),
-              true,
-              cmd,
-            )
-        }
-        const source = new BatchSource(db, this.router)
-        Reflect.set(cmd, batchSource, source)
-        const cursor = find ? c.find(cmd.filter, cmd) : c.aggregate(cmd.pipeline, cmd)
-        const { reader, plan, rows, execution } = await cursor[findBatch]()
-        const key = plan.keyPattern
-        operation.planSummary = key
-          ? 'IXSCAN { ' +
-            Object.entries(key)
-              .map(([name, value]) => name + ': ' + value)
-              .join(', ') +
-            ' }'
-          : plan.stage
-        if (reader) {
-          source.reader = reader
-          // A transaction owns an isolated database that includes its staged writes.
-          source.live = !!transaction || (!this.router && !Reflect.has(cmd, readPoint))
-          source.noCursorTimeout = cmd.noCursorTimeout
-        }
-        const depth = resultDepth(this.#root[aggregationMemory].maxBSONDepth)
-        const closed =
-          find &&
-          (cmd.singleBatch ||
-            !source.name ||
-            plan.stage === 'EOF' ||
-            (cmd.batchSize === 0 && emptyFind(cmd.filter ?? {})))
-        return this.#batch(
-          session,
-          ns,
-          find ? rows.map(clone) : rows.map((row) => copyResult(row, depth)),
-          find ? cmd.batchSize : cmd.cursor?.batchSize,
-          closed,
-          source,
-          execution,
-        )
-      }
-      case 'count':
-        return { n: await c.count(cmd.query, cmd) }
-      case 'distinct': {
-        const values = await c.distinct(cmd.key, cmd.query, cmd)
-        return {
-          values: values.length && values[0] === undefined ? DistinctArray.from(values) : values,
-        }
-      }
       case 'insert':
       case 'update':
       case 'delete': {
@@ -1714,17 +1969,47 @@ export class Commands {
             ? cmd.documents.map((document: Doc) => ({ insertOne: { document } }))
             : writeOperations(cmd, !!transaction)
         let result, writeErrors
+        const excluded =
+          cmd.collectionUUID != null
+            ? 'collectionUUID'
+            : Object.hasOwn(cmd, 'bypassEmptyTsReplacement')
+              ? 'bypassEmptyTsReplacement'
+              : undefined
         try {
+          if (this.router && cmd.apiStrict && excluded)
+            fail(323, op + '.' + excluded + ' is outside API version 1')
           result = await c.bulkWrite(operations, {
+            collectionUUID: cmd.collectionUUID,
             ...sampleOptions(cmd),
             ordered: cmd.ordered,
             let: cmd.let,
             bypassDocumentValidation: cmd.bypassDocumentValidation,
+            bypassEmptyTsReplacement: cmd.bypassEmptyTsReplacement,
           })
         } catch (e) {
+          if (
+            this.router &&
+            ((e instanceof CollectionUUIDMismatch && e.timeSeries) ||
+              (e instanceof MongoError && e.code === 323 && excluded))
+          ) {
+            const count = cmd.ordered === false ? operations.length : 1
+            return {
+              n: 0,
+              ...(op === 'update' && { nModified: 0 }),
+              writeErrors: Array.from({ length: count }, (_, index) => ({
+                index,
+                code: e.code,
+                errmsg: e.message,
+                ...writeErrorDetails(e.code, e.details),
+              })),
+            }
+          }
           if (!(e instanceof BulkWriteError)) throw e
           result = e.result
-          writeErrors = e.writeErrors.map(({ details, ...error }) => ({ ...error, ...details }))
+          writeErrors = e.writeErrors.map(({ details, ...error }) => ({
+            ...error,
+            ...writeErrorDetails(error.code, details),
+          }))
         }
         const response: Doc = {
           n:
@@ -1756,20 +2041,13 @@ export class Commands {
         else await c.planCacheClearFilters(cmd as PlanCacheShape)
         return {}
       }
-      case 'listIndexes':
-        return this.#batch(
-          session,
-          ns,
-          (await c.indexes()).map((x) => ({ v: 2, ...x })),
-          cmd.cursor?.batchSize,
-        )
       case 'createIndexes': {
-        const { numIndexesBefore, numIndexesAfter } = await c[buildIndexes](cmd.indexes)
+        const { numIndexesBefore, numIndexesAfter } = await c[buildIndexes](cmd.indexes, cmd)
         return { numIndexesBefore, numIndexesAfter }
       }
       case 'dropIndexes':
-        if (cmd.index === '*') await c.dropIndexes()
-        else await c.dropIndex(cmd.index)
+        if (cmd.index === '*') await c.dropIndexes(cmd)
+        else await c.dropIndex(cmd.index, cmd)
         return {}
       default:
         fail(59, 'Unknown command ' + op)

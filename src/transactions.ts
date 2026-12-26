@@ -1,3 +1,4 @@
+import { apiParameters, matchApi, type ApiParameters } from './stable-api.js'
 import { Long, Timestamp } from './bson.js'
 import { now } from './metrics.js'
 import type { Connection, CurrentOperation } from './operations.js'
@@ -8,6 +9,7 @@ import type { GroupTransaction } from './database.js'
 import { check, MongoError, type Doc } from './values.js'
 
 type SessionTransaction = {
+  api: ApiParameters
   id: string
   expires: number
   level: string
@@ -73,6 +75,9 @@ export class Transactions {
     const session = sessionKey(cmd.lsid)
     const id = String(cmd.txnNumber)
     const op = Object.keys(cmd)[0]
+    const active = this.#active.get(session)
+    if (active?.id === id && !cmd.startTransaction)
+      matchApi(cmd, active.api, 'the first transaction command')
     const inflight = this.#committing.get(session)
     if (inflight) {
       check(op === 'commitTransaction' && inflight.id === id, 'Session commit in progress', 50911)
@@ -96,6 +101,7 @@ export class Transactions {
         50911,
       )
       tx = {
+        api: apiParameters(cmd),
         id,
         expires: Date.now() + 60000,
         level: transactionReadConcern(cmd),

@@ -2,11 +2,12 @@ import type { ExpressionBounds } from './expression-bounds.js'
 import { patternParts } from './patterns.js'
 import { BSONRegExp } from './bson.js'
 import { cmp } from './options.js'
-import { condition, isRegex } from './query.js'
+import { allClauses, condition, isRegex, valueElement } from './query.js'
 import { compare, equal, object, own, arrayIndex, family, type Doc, type Sort } from './values.js'
 import { tupleOrder, type KeyPattern } from './keys.js'
 
 interface Term {
+  fromAll?: boolean
   clause: any
   scopes: Map<string, number>
 }
@@ -14,30 +15,60 @@ type Terms = Map<string, Term[]>
 export function queryTerms(filter: Doc): Terms {
   const terms: Terms = new Map()
   let serial = 0
-  function field(path: string, clause: any, scopes: Map<string, number>) {
+  function field(
+    path: string,
+    clause: any,
+    scopes: Map<string, number>,
+    relative: string,
+    fromAll = false,
+  ) {
+    if (
+      !scopes.has(path) &&
+      object(clause) &&
+      Array.isArray(own(clause, '$all')) &&
+      clause.$all.length
+    ) {
+      for (const item of allClauses(clause.$all)) field(path, item, scopes, relative, true)
+      const { $all, ...rest } = clause
+      if (!Object.keys(rest).length) return
+      clause = rest
+    }
     const group = terms.get(path) ?? []
-    group.push({ clause, scopes })
+    group.push({ clause, scopes, fromAll })
     terms.set(path, group)
     // A second array at the same path stays intact in a single multikey key.
     if (scopes.has(path) || !object(clause) || !object(own(clause, '$elemMatch'))) return
-    const nested = new Map(scopes).set(path, ++serial)
     const inner = clause.$elemMatch
-    if (
-      Object.keys(inner).some(
-        (k) => k.startsWith('$') && !['$and', '$or', '$nor', '$expr'].includes(k),
-      )
-    )
-      field(path, inner, nested)
-    else walk(inner, path + '.', nested)
+    const id = ++serial
+    if (valueElement(inner)) {
+      field(path, inner, new Map(scopes).set(path, id), relative, fromAll)
+      return
+    }
+    // MongoDB assigns shared multikey prefixes to the innermost object
+    // $elemMatch, using the length of its path relative to its parent.
+    const nested = new Map<string, number>()
+    const parts = path.split('.')
+    const depth = relative.split('.').length
+    for (let i = 1; i <= depth; i++) nested.set(parts.slice(0, i).join('.'), id)
+    walk(inner, path + '.', nested, fromAll)
   }
-  function walk(doc: Doc, prefix: string, scopes: Map<string, number>) {
+  function walk(doc: Doc, prefix: string, scopes: Map<string, number>, fromAll = false) {
     for (const [k, v] of Object.entries(doc)) {
-      if (k === '$and') for (const sub of v) walk(sub, prefix, scopes)
-      else if (!k.startsWith('$')) field(prefix + k, v, scopes)
+      if (k === '$and') for (const sub of v) walk(sub, prefix, scopes, fromAll)
+      else if (!k.startsWith('$')) field(prefix + k, v, scopes, k, fromAll)
     }
   }
   walk(filter, '', new Map())
   return terms
+}
+
+export function emptyAll(filter: Doc): boolean {
+  for (const [key, clause] of Object.entries(filter)) {
+    if (key === '$and' && clause.some(emptyAll)) return true
+    if (!key.startsWith('$') && Array.isArray(own(clause, '$all')) && !clause.$all.length)
+      return true
+  }
+  return false
 }
 
 // Normalize only logical clauses. A disjunction inside $elemMatch belongs to one
@@ -204,6 +235,38 @@ function bound(clause: any): Points | Range | undefined {
   if (range.lower || range.upper) return range
 }
 
+// Array equality can match a complete field value or a nested array.
+// A multikey index stores the first element of the former and the complete
+// value of the latter. Both candidates need a document equality check.
+function arrayPoints(clause: any): Points | undefined {
+  const op = operators(clause)
+  const values = Array.isArray(op.$in) ? op.$in : [op.$eq]
+  if (!values.some(Array.isArray) || values.some(isRegex)) return
+  const points = []
+  for (const value of values) {
+    if (Array.isArray(value)) points.push(value[0])
+    points.push(value)
+  }
+  return { points }
+}
+
+// Identify the predicate independently of its literal values and of the
+// order of different operators in an $and.
+export function boundIdentity(entries: Term[], entry: Term) {
+  const kind = (term: Term) => Object.keys(operators(term.clause)).sort().join(',')
+  const op = kind(entry)
+  const ordinal = entries.slice(0, entries.indexOf(entry)).filter((t) => kind(t) === op).length
+  return op + ':' + ordinal
+}
+
+export function nullPoints(clause: any) {
+  const result = bound(clause)
+  if (!result) return
+  if ('points' in result) return result.points.includes(null) ? result.points : undefined
+  if (result.lower?.value === null && result.lower.inclusive && !result.upper) return [null]
+  if (result.upper?.value === null && result.upper.inclusive && !result.lower) return [null]
+}
+
 export interface Bounds {
   emptyAfter?: any[][]
   manual?: (tuple: any[]) => number
@@ -212,7 +275,15 @@ export interface Bounds {
   range?: Range
   intervals?: Range[]
   residual?: boolean
+  exactExclusion?: string
   overflowPrefix?: any[]
+}
+
+function exclusions(op: Doc) {
+  if (Object.hasOwn(op, '$ne')) return [op.$ne]
+  if (object(op.$not) && Object.keys(op.$not).length === 1)
+    return Object.hasOwn(op.$not, '$eq') ? [op.$not.$eq] : op.$not.$in
+  return op.$nin
 }
 
 // These intervals narrow the scan only. They never serve as proof that a
@@ -236,14 +307,15 @@ function additionalBounds(
   if (kind === 'null' || kind === 10 || op.$exists === false) return [{ typeSample: null }]
   if (op.$exists === true) return [{}]
   if (isRegex(clause) || Object.hasOwn(op, '$regex')) {
-    const intervals = [{ typeSample: '' }, { typeSample: new BSONRegExp('') }]
+    const parts = patternParts(isRegex(clause) ? clause : op.$regex)
+    const literal = {
+      value: new BSONRegExp(parts.pattern, parts.options || op.$options || ''),
+      inclusive: true,
+    }
+    const intervals = [{ typeSample: '' }, { lower: literal, upper: literal }]
     return pattern.directions[column] === 1 ? intervals : intervals.reverse()
   }
-  const omitted = Object.hasOwn(op, '$ne')
-    ? [op.$ne]
-    : object(op.$not) && Object.keys(op.$not).length === 1 && Object.hasOwn(op.$not, '$eq')
-      ? [op.$not.$eq]
-      : op.$nin
+  const omitted = exclusions(op)
   if (
     !Array.isArray(omitted) ||
     !omitted.length ||
@@ -276,9 +348,10 @@ export function indexBounds(
   hash: (value: any) => any,
   simpleCollation: boolean,
   expressions?: ExpressionBounds,
+  inherited?: ReadonlyMap<string, number | undefined>,
 ): Bounds | undefined {
   let prefixes: any[][] = [[]]
-  const used = new Map<string, number | undefined>()
+  const used = new Map(inherited)
   for (const [i, path] of pattern.paths.entries()) {
     if (i === pattern.wildcard && pattern.wide && pattern.routes) {
       const intervals: Range[] = pattern.routes.flatMap((name) => [
@@ -291,9 +364,11 @@ export function indexBounds(
       intervals.sort((a, b) => compare(a.lower!.value, b.lower!.value))
       return { prefixes, intervals, range: intervals[0] }
     }
+    const numeric = pattern.parts[i].some(arrayIndex)
     let chosen: Points | Range | undefined
     let selected: Term | undefined
     let intervals: Range[] | undefined
+    let exactExclusion: string | undefined
     for (const term of terms.get(path) ?? []) {
       // An explicit position stores the selected array as one value, including its nesting.
       if (term.scopes.has(path) && arrayIndex(pattern.parts[i].at(-1)!)) continue
@@ -304,8 +379,14 @@ export function indexBounds(
         )
       )
         continue
-      const intersect = paths[i].every((p) => term.scopes.has(p))
+      const intersect = term.scopes.has(path) || paths[i].every((p) => term.scopes.has(p))
       let result = bound(term.clause)
+      if (!result && pattern.wildcard === undefined && i !== pattern.hashed)
+        result = arrayPoints(term.clause)
+      // Inclusive comparisons with null have a single BSON value in their
+      // type bracket, so later compound fields remain usable for seeks.
+      if (numeric && result && !('points' in result) && nullPoints(term.clause))
+        result = { points: [null] }
       if (!result && pattern.wildcard !== undefined && i === pattern.wildcard + 1) {
         const op = operators(term.clause)
         if (op.$type === 'null' || op.$type === 10) result = { points: [null] }
@@ -333,25 +414,52 @@ export function indexBounds(
       }
       if (!intersect && result && !('points' in result) && result.lower && result.upper) {
         // Separate array elements may satisfy the two bounds. Scan whichever
-        // side has fewer distinct keys, then check the full document.
+        // side has fewer entries, then check the full document.
         const width = (range: Range) =>
           prefixes.reduce((sum, prefix) => sum + rangeSize(position(pattern, prefix, range)), 0)
         const low = { lower: result.lower },
           high = { upper: result.upper }
-        result = width(high) < width(low) ? high : low
+        result = width(high) <= width(low) ? high : low
       }
       if (!result) {
+        if (term.scopes.size || intervals) continue
+        const op = operators(term.clause)
+        const omitted = exclusions(op)
+        const excludesNull =
+          numeric &&
+          !paths[i].length &&
+          Object.keys(op).length === 1 &&
+          Array.isArray(omitted) &&
+          omitted.includes(null)
         if (
-          !term.scopes.size &&
-          !pattern.parts[i].some(arrayIndex) &&
-          (!sparse ||
-            forced ||
-            (!condition(term.clause)([undefined]) && !condition(term.clause)([])))
+          numeric &&
+          !excludesNull &&
+          !op.$mod &&
+          op.$exists === undefined &&
+          op.$type !== 'null' &&
+          op.$type !== 10
         )
-          intervals ??= additionalBounds(term.clause, pattern, i, !!paths[i].length)
+          continue
+        // MongoDB can use a sparse index for $ne: null. A longer $nin
+        // list retains its document predicate, even with a sparse hint.
+        if (sparse && (!forced || numeric) && !(excludesNull && omitted.length === 1)) {
+          const matches = condition(term.clause)
+          if (matches([undefined]) || matches([])) continue
+        }
+        const ranges = simpleCollation && prefixRanges(term.clause)
+        intervals = ranges
+          ? pattern.directions[i] === 1
+            ? ranges
+            : ranges.reverse()
+          : additionalBounds(term.clause, pattern, i, !!paths[i].length)
+        // The index records just the selected position. Rechecking an exact
+        // exclusion on the document would also visit fields named "0", etc.
+        if (intervals && excludesNull && terms.get(path)?.length === 1) exactExclusion = path
         continue
       }
-      if (!forced && (sparse || pattern.parts[i].some(arrayIndex))) {
+      // A sparse hint can force the index, but a missing position still
+      // requires a full index scan and a document predicate.
+      if (sparse && (!forced || numeric)) {
         const mayMatchMissing =
           'points' in result
             ? result.points.includes(null)
@@ -383,12 +491,49 @@ export function indexBounds(
       if (intervals && intervals.length * prefixes.length <= 1024)
         return {
           prefixes,
+          exactExclusion,
           range: intervals[0],
           intervals: intervals.length > 1 ? intervals : undefined,
         }
       break
     }
-    if (!('points' in chosen)) return { prefixes, range: chosen }
+    for (const p of paths[i]) used.set(p, selected?.scopes.get(p))
+    if (!('points' in chosen)) {
+      const result: Bounds = { prefixes, range: chosen }
+      // An element range can still constrain its siblings. Carry the same
+      // array bindings into the suffix so independent witnesses stay legal.
+      const next = i + 1
+      if (
+        !inherited &&
+        selected?.scopes.size &&
+        pattern.wildcard === undefined &&
+        pattern.hashed === undefined &&
+        next < pattern.paths.length &&
+        terms.has(pattern.paths[next])
+      ) {
+        const suffix = {
+          ...pattern,
+          paths: pattern.paths.slice(next),
+          parts: pattern.parts.slice(next),
+          directions: pattern.directions.slice(next),
+        }
+        const tail = indexBounds(
+          suffix,
+          paths.slice(next),
+          terms,
+          sparse,
+          false,
+          () => 0,
+          hash,
+          simpleCollation,
+          undefined,
+          used,
+        )
+        if (tail && !tail.overflowPrefix && !tail.exactExclusion)
+          result.suffix = { pattern: suffix, bounds: tail }
+      }
+      return result
+    }
     let { points } = chosen
     if (i === pattern.hashed) points = points.map(hash)
     if (!points.length) return { prefixes: [] }
@@ -400,7 +545,6 @@ export function indexBounds(
       if (points.length * prefixes.length > 1024)
         return { prefixes, overflowPrefix: [...prefixes[0], points[0]] }
     }
-    for (const p of paths[i]) used.set(p, selected?.scopes.get(p))
     prefixes = prefixes.flatMap((prefix) => points.map((point) => [...prefix, point]))
     if (prefixes.length > 1) {
       const order = tupleOrder(pattern)
@@ -418,7 +562,7 @@ export function indexBounds(
   }
 }
 
-// A range before the wildcard splits the leaf bounds into one ordered
+// A range before a constrained suffix splits the leaf bounds into one ordered
 // interval per distinct leading key. Seek to the next interval on demand.
 export function* compoundRanges<K>(
   pattern: KeyPattern,
@@ -428,8 +572,8 @@ export function* compoundRanges<K>(
   range: (locate: (tuple: any[]) => number, reverse: boolean) => Iterable<[any[], K]>,
   gap: () => void,
 ): Generator<K> {
-  const column = pattern.wildcard!
   const suffix = bounds.suffix!
+  const column = pattern.paths.length - suffix.pattern.paths.length
   const inside = position(pattern, prefix, bounds.range)
   const intervals = suffix.bounds.prefixes.flatMap((p) =>
     (suffix.bounds.intervals ?? [suffix.bounds.range]).map((r) => position(suffix.pattern, p, r)),
@@ -477,7 +621,7 @@ export function* compoundRanges<K>(
       if (!next && end?.inclusive && !compare(key[column - 1], end.value)) return
       // Exhausted values advance past the path. An exhausted path advances
       // past the entire leading key, including any ordinary suffix fields.
-      const pastPath = !next && pattern.routes!.includes(key[column])
+      const pastPath = !next && pattern.routes?.includes(key[column]) === true
       const group = position(pattern, key.slice(0, column + Number(pastPath)))
       start = (tuple) => {
         const delta = group(tuple) * sign
