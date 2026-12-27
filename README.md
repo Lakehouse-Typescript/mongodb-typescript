@@ -2,13 +2,15 @@
 
 Query and aggregate documents in Node.js with an embedded TypeScript database or connect through MongoDB drivers. Use BSON, indexes, transactions, and resumable change streams. The server defaults to loopback and supports networked replica and shard members. The ES module package has zero runtime dependencies.
 
-[Quick start](#run-from-source) · [Features](https://github.com/Lakehouse-Typescript/mongodb-typescript/blob/main/FEATURES.md) · [Collections](#embedded-collections) · [Verification](#verification) · [Compatibility](#compatibility-scope)
+[Quick start](#run-from-source) · [Transactions](#transactions) · [Change streams](#change-streams) · [Query plans](#inspect-query-plans) · [Features](https://github.com/Lakehouse-Typescript/mongodb-typescript/blob/main/FEATURES.md) · [Collections](#embedded-collections) · [Verification](#verification) · [Compatibility](#compatibility-scope)
 
 Build local applications and run tests with reproducible data. This independent implementation targets MongoDB 8.0.
 
 ## Run from source
 
-The installed command is `mongodb`. Its aliases are `mongodb-ts` and `mongodb-typescript`.
+For the [embedded example](#embedded-collections), run the install and build
+commands below. Run the third command to open a server for an external driver.
+The installed CLI is `mongodb`, also available as `mongodb-ts` and `mongodb-typescript`.
 
 Use Node.js 24 and npm. The certificate tests use the OpenSSL 3 command-line tool. The project uses the local package name `@lakehouse-typescript/mongodb-typescript`.
 
@@ -18,7 +20,9 @@ npm run build
 node dist/cli.js --port 0 --database shop --path ./shop.db
 ```
 
-The server prints its connection URI. Port 0 selects an available port. The default port is 27017. The server listens on IPv4 loopback by default. Use `--host ::1` for IPv6 loopback. Add [local accounts](#local-accounts-and-database-roles) to require sign-in for data operations. The default allows anonymous access. Run it on a trusted local machine. Stop it with Ctrl+C.
+Copy the printed connection URI into your driver. The example uses `--port 0` to select an available port. Omit the flag to use port 27017. The server listens on IPv4 loopback by default. Use `--host ::1` for IPv6 loopback. Stop the server with Ctrl+C.
+
+The server allows anonymous access by default. Run it on a trusted local machine. Add [local accounts](#local-accounts-and-database-roles) to require sign-in for data operations. To work entirely in one process, go straight to [embedded collections](#embedded-collections) after building.
 
 ## Embedded collections
 
@@ -337,7 +341,10 @@ The adapter recognizes earlier hard-link locks that refer to the published datab
 | Checksum mismatch on open, code 14 | Keep the damaged file for inspection and restore a verified backup. |
 | `FileCommitError`, code 64 with `details.published` | The new revision is visible and directory durability is uncertain. Call `await error.retrySync()` to repeat the directory sync alone. |
 
-When a driver transaction publishes a revision and the directory sync fails, the server reports a write concern error with `errInfo.published`. Retry `commitTransaction()` on the same session while the server is running. Overlapping retries share the pending commit. The server remembers the latest completed transaction per session in memory for 30 minutes. After a server restart, check the stored data before resubmitting work.
+For driver transactions, a write concern error with `errInfo.published` means the revision is visible and the directory sync still needs confirmation. Choose the next step based on the server's lifetime.
+
+- **The same server is running.** Retry `commitTransaction()` on the same session. Overlapping retries share the pending commit. The server remembers the latest completed transaction per session in memory for 30 minutes.
+- **The server restarted.** Check the stored data before resubmitting work. A fresh application call can apply the change again.
 
 ### Logical sessions
 
@@ -452,7 +459,7 @@ await db.transaction(async tx => {
 })
 ```
 
-Outside a transaction, `updateMany()` applies updates one document at a time. If a later document fails validation or violates a unique index, the earlier updates remain committed. For an atomic group of updates, run `updateMany()` through the transaction handle and let errors propagate out of the callback.
+For an atomic group of updates, run `updateMany()` through the transaction handle and let errors propagate out of the callback. A standalone `updateMany()` commits one document at a time. Earlier changes stay committed if a later document encounters a validation or unique-index error.
 
 ### Transactions across databases
 
@@ -944,7 +951,7 @@ const bundles = await orders.find({
 
 For nested arrays, place `$elemMatch` on the array whose elements must satisfy all conditions. For example, `{ "shipments.lines": { $elemMatch: { sku: "A", qty: 3 } } }` lets a compound index on `shipments.lines.sku` and `shipments.lines.qty` use both values together. A separate outer `$elemMatch` on `shipments` can also require a carrier on that shipment. Use `explain("executionStats")` to inspect the index bounds and the number of documents each form examines.
 
-Use `.sort({ createdAt: -1, _id: 1 })` for a stable order with a unique tie breaker. A query with no explicit sort follows its chosen scan. Use `.hint({ $natural: 1 })` for forward record order. An explicit sparse or partial index hint limits results to records in that index.
+Use `.sort({ createdAt: -1, _id: 1 })` for a stable order with a unique tie breaker. By default, results follow the chosen scan order. Use `.hint({ $natural: 1 })` for forward record order. An explicit sparse or partial index hint limits results to records in that index.
 
 `db.modifyCollection("orders", { index: { name: "line", hidden: true } })` hides the index from the planner. Writes keep hidden indexes up to date and enforce their unique constraints. Set `hidden` to `false` to make the index available again.
 
@@ -1757,7 +1764,7 @@ MongoDB error codes identify which limit was reached. Code 7749501 covers the su
 
 ### Sorting large results
 
-A blocking sort has a 100 MiB budget by default. Use an ordered index to stream matches, or combine a sort with a limit to keep a small page. The sort budget counts the estimated size of retained rows and sort keys, with a reservation for merging runs. A one-row page uses a dedicated slot.
+A blocking sort has a 100 MiB budget by default. Use an ordered index to stream matches, or combine a sort with a limit to keep a small page. For offset pagination, budget for the skipped rows as well as the returned page. The engine estimates the size of retained rows and sort keys and reserves space for merging runs. A one-row page uses a dedicated slot.
 
 ```js
 const db = MongoDB.memory({
@@ -1772,7 +1779,9 @@ console.log(plan.sortStats?.usedDisk, plan.sortStats?.spills)
 
 `allowDiskUseByDefault` starts at `true`. Pass `{ allowDiskUse: true }` or `{ allowDiskUse: false }` to a find or aggregation to override the default. On a running server, use `getParameter` and `setParameter` on `admin` for both the default and the sort budget. The driver exposes `memLimit`, `type`, `totalDataSizeSorted`, `usedDisk`, `spills` and `spilledDataStorageSize` on a blocking `SORT` execution stage.
 
-On Node.js, Bun and Deno with access to temporary storage, the engine writes sorted row positions to a private temporary file and merges them in bounded groups. The engine releases computed sort keys between runs and retains row references for the merge. The database, materialized pipeline documents and result arrays still use memory. File operations run synchronously. Spill counts and storage sizes describe this local file format. Browser and worker builds use in-memory sorting. A sort that exceeds its budget in memory-only mode returns code 292.
+On Node.js, Bun and Deno with access to temporary storage, the engine writes sorted row positions to a private temporary file and merges them in bounded groups. It releases computed sort keys between runs and retains row references for the merge. Budget memory separately for the database, materialized pipeline documents and result arrays. File operations run synchronously. Spill counts and storage sizes describe this local file format.
+
+Browser and worker builds sort in memory. Code 292 indicates that an in-memory sort exceeded its budget. Try an index matching the sort order, a smaller page or a larger `aggregationLimits.sortBytes` value. On runtimes with temporary storage, `allowDiskUse()` also lets the sort spill to disk.
 
 ### Aggregation memory limits
 
@@ -3020,7 +3029,7 @@ Keep each data directory with its original voter identity. Each data directory c
 
 With `transactions: true`, the server advertises a single local member named `rs0`. The Node.js driver can then retry acknowledged inserts, single-document updates and deletes, `findAndModify`, and eligible collection and client bulk writes. Choose `retryWrites: false` on the driver to send each operation once. Use `startServer({ transactions: true, retryWrites: false })` or `--transactions --no-retry-writes` to keep the standalone handshake for all clients.
 
-The engine records completed statements by session ID, transaction number and statement ID. After a lost reply, the driver resends those identifiers. Replayed statements retain their original counts and upsert IDs. Each new statement in a partial batch can still run. A fresh application call receives a new transaction number and counts as new work.
+Let the driver retry an eligible write when a reply is interrupted. It resends the original session ID, transaction number and statement ID. The engine returns the original counts and upsert IDs for completed statements and can finish the remaining statements in a partial batch. A fresh application call receives a new transaction number and counts as new work.
 
 Retry history and the affected data commit together. The latest transaction number per session has a 30-minute retry window, independent of the change stream and snapshot retention limits. File and IndexedDB storage retain retry records across restarts. A retryable `findAndModify` can retain the full returned document image, including fields omitted by a projection. The MongoDB 8.0.12 replay response uses that image.
 
