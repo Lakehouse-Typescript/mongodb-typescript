@@ -3315,6 +3315,17 @@ The change-stream comparison starts a temporary single-member replica set and co
 
 The browser test uses installed Chrome. Run `bun scripts/runtime.mjs` and `deno run --allow-read --allow-write --allow-env --node-modules-dir=manual scripts/runtime.mjs` after building for file-backed runtime checks. For a local Workers check, install Miniflare 5 in a separate directory and set `WORKER_MODULES` to that directory before running `npm run test:worker`.
 
+### Check sort memory across pages
+
+Budget for both the retained page and the merge step. The sort fixtures
+compare multi-pass output under collation and verify that returning early
+releases temporary files.
+
+```sh
+npm run build
+node --test test/sort-memory.test.mjs
+```
+
 ## Compatibility scope
 
 Current coverage includes standalone document operations, embedded transactions, local replica sets, local and networked data shards and configuration servers, parallel snapshot reads across active routers, automatic balancing and resumable sharded change streams, selected index plans and common aggregation pipelines. The executable tests show which query plans, privilege checks and write patterns each suite verifies.
