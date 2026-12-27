@@ -362,7 +362,7 @@ try {
     { $listLocalSessions: {} },
     { $match: { "_id.id": session.id.id } }
   ]).next()
-  console.log(active.lastUse)
+  console.log(active?.lastUse)
   await db.refreshLogicalSessionCache()
   const saved = client.db("config").collection("system.sessions")
   console.log(await saved.aggregate([{ $listSessions: {} }]).toArray())
@@ -2714,7 +2714,7 @@ const driver = new MongoClient(set.uri)
 
 try {
   await set.db.collection("items").insertOne({ _id: 1, stock: 4 })
-  const items = driver.db().collection("items")
+  const items = driver.db().collection<{ _id: number; stock: number }>("items")
   await items.updateOne({ _id: 1 }, { $inc: { stock: 1 } }, { writeConcern: { w: 3 } })
   const row = await items.findOne({ _id: 1 }, { readPreference: "secondary" })
   console.log(row?.stock) // 5
@@ -2786,7 +2786,8 @@ try {
   const follower = set.members[2]
   await follower.stop()
   try {
-    await driver.db().collection("items").updateOne(
+    const items = driver.db().collection<{ _id: number; stock: number }>("items")
+    await items.updateOne(
       { _id: 1 },
       { $inc: { stock: 1 } },
       { upsert: true, writeConcern: { w: "majority" } },
