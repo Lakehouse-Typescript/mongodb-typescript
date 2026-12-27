@@ -10,14 +10,11 @@ export { BSONError } from './bson-types.js'
 
 /** Match MongoError and optionally narrow its code. */
 export function isMongoError<Code extends MongoError['code']>(
-  error: unknown, code: Code, ...others: Code[]
+  error: unknown,
+  code: Code,
+  ...others: Code[]
 ): error is MongoError & { readonly code: Code }
-export function isMongoError(
-  error: unknown, ...codes: MongoError['code'][]
-): error is MongoError
-export function isMongoError(
-  error: unknown, ...codes: MongoError['code'][]
-): error is MongoError {
-  return error instanceof MongoError &&
-    (codes.length === 0 || codes.includes(error.code))
+export function isMongoError(error: unknown, ...codes: MongoError['code'][]): error is MongoError
+export function isMongoError(error: unknown, ...codes: MongoError['code'][]): error is MongoError {
+  return error instanceof MongoError && (codes.length === 0 || codes.includes(error.code))
 }
