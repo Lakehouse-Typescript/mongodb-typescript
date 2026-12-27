@@ -13,6 +13,12 @@ async function ids(cursor) {
   return (await cursor.toArray()).map((row) => row._id).sort((a, b) => a - b)
 }
 
+test('numeric paths visit named fields and nested array positions', async (t) => {
+  const c = await fixture(t, [[[{ v: 1 }, { v: 2 }], { 0: { v: 3 } }], [{ 0: { v: 4 }, v: 5 }]])
+  for (const value of [1, 2, 3]) assert.deepEqual(await ids(c.find({ 'a.0.v': value })), [0])
+  for (const value of [4, 5]) assert.deepEqual(await ids(c.find({ 'a.0.v': value })), [1])
+})
+
 test('$all validates the first field and preserves literal objects and regex terms', async (t) => {
   const c = await fixture(t, [
     [1, 2],

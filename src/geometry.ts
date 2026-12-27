@@ -432,13 +432,18 @@ export function region(op: string, arg: any): Region {
     (key === '$box' && v.length === 2) || (key === '$polygon' && v.length >= 3),
     'Invalid planar shape',
   )
-  const points = v.map((p) => pair(p))
-  const xs = points.map((p) => p[0]),
-    ys = points.map((p) => p[1])
-  const x = Math.min(...xs),
-    right = Math.max(...xs),
-    y = Math.min(...ys),
-    top = Math.max(...ys)
+  let x = Infinity,
+    right = -Infinity,
+    y = Infinity,
+    top = -Infinity
+  const points = v.map((p) => {
+    const point = pair(p)
+    x = Math.min(x, point[0])
+    right = Math.max(right, point[0])
+    y = Math.min(y, point[1])
+    top = Math.max(top, point[1])
+    return point
+  })
   return {
     spherical: false,
     legacy: true,

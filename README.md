@@ -14,7 +14,7 @@ Use Node.js 24 and npm. The certificate tests use the OpenSSL 3 command-line too
 
 ```sh
 npm ci
-npm test
+npm run build
 node dist/cli.js --port 0 --database shop --path ./shop.db
 ```
 
@@ -22,7 +22,7 @@ The server prints its connection URI. Port 0 selects an available port. The defa
 
 ## Embedded collections
 
-After building, save this example as an ES module in the project root and run it with Node.js.
+After building, save this as `users.mjs` in the project root and run `node users.mjs`. The example opens an in-memory database in the same process, so you can run it independently of the server. The filter selects Ada and the projection returns just her name.
 
 ```js
 import { MongoDB } from "@lakehouse-typescript/mongodb-typescript"

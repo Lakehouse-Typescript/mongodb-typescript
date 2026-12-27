@@ -111,26 +111,34 @@ export function set(doc: Doc, path: string, value: any, remove = false) {
 // Query traversal keeps the separate values reached through arrays.
 export function values(doc: any, path: string | string[], fixed?: Set<any[]>): any[] {
   const parts = typeof path === 'string' ? pathParts(path) : path
-  function walk(v: any, i: number): any[] {
-    if (i === parts.length) return [v]
+  const found: any[] = []
+  function walk(v: any, i: number): void {
+    if (i === parts.length) {
+      found.push(v)
+      return
+    }
     const k = parts[i]
     if (Array.isArray(v)) {
       // A trailing empty component addresses this array as a whole.
       // On a document it still names the literal empty-string field.
-      if (k === '' && i + 1 === parts.length) return [v]
+      if (k === '' && i + 1 === parts.length) {
+        found.push(v)
+        return
+      }
       // A numeric component may name both an array position and a child field.
-      const children: any[] = v.filter(object).flatMap((x) => walk(x, i))
+      for (const item of v) if (object(item)) walk(item, i)
       if (arrayIndex(k) && Object.hasOwn(v, k)) {
         const child = v[Number(k)]
         if (i + 1 === parts.length && Array.isArray(child)) fixed?.add(child)
-        if (i + 1 === parts.length || object(child) || Array.isArray(child))
-          children.push(...walk(child, i + 1))
+        if (i + 1 === parts.length || object(child) || Array.isArray(child)) walk(child, i + 1)
       }
-      return children
+      return
     }
-    return object(v) || Array.isArray(v) ? walk(own(v, k), i + 1) : [undefined]
+    if (object(v)) walk(own(v, k), i + 1)
+    else found.push(undefined)
   }
-  return walk(doc, 0)
+  walk(doc, 0)
+  return found
 }
 // Aggregation paths preserve array structure and omit missing children.
 export function field(doc: any, path: string): any {
