@@ -3333,5 +3333,7 @@ Current coverage includes standalone document operations, embedded transactions,
 ## Handle errors
 
 Import `MongoError` and `isMongoError` from
-`@lakehouse-typescript/mongodb-typescript/errors`. Use `isMongoError(error, 11000)` to narrow a caught value and its
-`code` in TypeScript. The guard checks the error class and the exact code.
+`@lakehouse-typescript/mongodb-typescript` or
+`@lakehouse-typescript/mongodb-typescript/errors`. Use `isMongoError(error,
+11000)` to narrow a caught value and its `code` in TypeScript. The guard
+checks the error class and the exact code.

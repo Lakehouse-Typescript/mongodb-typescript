@@ -115,3 +115,4 @@ export {
   type ModifyCollectionResult,
 } from './collmod.js'
 export { FileCommitError } from './file.js'
+export { isMongoError } from './error-catalog.js'
