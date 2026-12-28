@@ -2,9 +2,11 @@
 
 Query BSON documents in process or connect a MongoDB driver to a local server. Create indexes, combine collections in aggregation pipelines and follow updates with resumable change streams.
 
-Node.js 24+ · [Features](FEATURES.md)
+Node.js 24+ · [Quick start](#quick-start) · [Features](https://github.com/Lakehouse-Typescript/mongodb-typescript/blob/main/FEATURES.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs)
 
-## Run from source
+<a id="run-from-source"></a>
+
+## Quick start
 
 Build the local package from the repository root.
 
@@ -40,20 +42,20 @@ try {
 
 ## Connect a driver
 
-Run `node dist/cli.js --port 0 --database shop --path ./shop.db` and copy the printed URI into your driver. The server starts on loopback with anonymous access. Use a trusted local machine or [configure accounts and roles](docs/drivers.md#local-accounts-and-database-roles).
+Run `node dist/cli.js --port 0 --database shop --path ./shop.db` and copy the printed URI into your driver. The server starts on loopback with anonymous access. Use a trusted local machine or [configure accounts and roles](https://github.com/Lakehouse-Typescript/mongodb-typescript/blob/main/docs/drivers.md#local-accounts-and-database-roles).
 
 ## Change streams
 
-[Resume a stream](docs/collections.md#change-streams) from a saved position. See also [transactions](docs/collections.md#transactions), [query plans](docs/queries.md#inspect-query-plans) and [aggregation pipelines](docs/aggregation.md).
+[Resume a stream](https://github.com/Lakehouse-Typescript/mongodb-typescript/blob/main/docs/collections.md#change-streams) from a saved position. See also [transactions](https://github.com/Lakehouse-Typescript/mongodb-typescript/blob/main/docs/collections.md#transactions), [query plans](https://github.com/Lakehouse-Typescript/mongodb-typescript/blob/main/docs/queries.md#inspect-query-plans) and [aggregation pipelines](https://github.com/Lakehouse-Typescript/mongodb-typescript/blob/main/docs/aggregation.md).
 
 ## Local replica sets
 
-[Start multiple members](docs/clusters.md#local-replica-sets) to try replication and elections.
+[Start multiple members](https://github.com/Lakehouse-Typescript/mongodb-typescript/blob/main/docs/clusters.md#local-replica-sets) to try replication and elections.
 
 ## Analyze a candidate shard key
 
-[Measure a shard key](docs/queries.md#analyze-a-candidate-shard-key) against the documents in your collection.
+[Measure a shard key](https://github.com/Lakehouse-Typescript/mongodb-typescript/blob/main/docs/queries.md#analyze-a-candidate-shard-key) against the documents in your collection.
 
 ## Local sharded clusters
 
-[Connect shards and routers](docs/clusters.md#local-sharded-clusters) or explore the [compatibility checks](docs/verification.md).
+[Connect shards and routers](https://github.com/Lakehouse-Typescript/mongodb-typescript/blob/main/docs/clusters.md#local-sharded-clusters) or explore the [compatibility checks](https://github.com/Lakehouse-Typescript/mongodb-typescript/blob/main/docs/verification.md).

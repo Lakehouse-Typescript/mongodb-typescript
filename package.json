@@ -3,17 +3,26 @@
   "version": "0.1.0",
   "private": true,
   "description": "Query and aggregate documents in Node.js with an embedded TypeScript database or connect through MongoDB drivers.",
+  "keywords": [
+    "mongodb",
+    "database",
+    "documents",
+    "aggregation",
+    "embedded",
+    "typescript"
+  ],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Lakehouse-Typescript/mongodb-typescript.git"
   },
-  "homepage": "https://github.com/Lakehouse-Typescript/mongodb-typescript",
+  "homepage": "https://github.com/Lakehouse-Typescript/mongodb-typescript#readme",
   "bugs": {
     "url": "https://github.com/Lakehouse-Typescript/mongodb-typescript/issues"
   },
   "type": "module",
   "files": [
-    "dist"
+    "dist",
+    "FEATURES.md"
   ],
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
