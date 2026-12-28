@@ -74,7 +74,7 @@ import {
   Binary,
   type WithId,
   type Cursor,
-} from '@lakehouse-typescript/mongodb-typescript'
+} from 'mongodb-typescript'
 import {
   startServer,
   type WireCompressor,
@@ -115,7 +115,7 @@ import {
   type StoredServerAuth,
   type X509User,
   type ServerUser,
-} from '@lakehouse-typescript/mongodb-typescript/server'
+} from 'mongodb-typescript/server'
 interface User {
   name: string
   score: number

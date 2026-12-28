@@ -115,7 +115,7 @@ Use `$bitsAllSet`, `$bitsAnySet`, `$bitsAllClear`, or `$bitsAnyClear` with an ar
 This example stores two flags, enables a third with `$bit`, and reads the low four bits. Use `Long` for signed 64-bit flags. The embedded API exports it alongside `MongoDB`.
 
 ```js
-import { Long } from "@lakehouse-typescript/mongodb-typescript"
+import { Long } from "mongodb-typescript"
 
 const devices = db.collection("devices")
 await devices.insertOne({ _id: "sensor", flags: new Long(1n << 48n | 1n) })
@@ -514,7 +514,7 @@ Partitions and output rows live in memory. Choose a bounded window for array-val
 Use `prepareUnique` to block new duplicate keys while you resolve conflicts already in the collection. Existing documents can keep their current keys during other updates. The prepared state persists across restarts.
 
 ```ts
-import { IndexConversionError } from "@lakehouse-typescript/mongodb-typescript"
+import { IndexConversionError } from "mongodb-typescript"
 
 const accounts = db.collection("accounts")
 const name = await accounts.createIndex({ email: 1 }, { name: "email" })
@@ -598,7 +598,7 @@ For Node.js pipelines, use the same bucket through the server entry point.
 ```js
 import { createReadStream, createWriteStream } from "node:fs"
 import { pipeline } from "node:stream/promises"
-import { NodeGridFSBucket } from "@lakehouse-typescript/mongodb-typescript/server"
+import { NodeGridFSBucket } from "mongodb-typescript/server"
 
 const files = new NodeGridFSBucket(db, { bucketName: "attachments" })
 const upload = files.openUploadStream("report.pdf")

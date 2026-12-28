@@ -14,7 +14,7 @@ The CLI prints the router URI. Reopen the same directory to restore the saved me
 
 ```js
 import { MongoClient } from "mongodb"
-import { startShardedCluster } from "@lakehouse-typescript/mongodb-typescript/server"
+import { startShardedCluster } from "mongodb-typescript/server"
 
 const cluster = await startShardedCluster({
   directory: "./inventory-cluster",
@@ -373,7 +373,7 @@ This mode targets development with a fixed set of shards. Writes and complex que
 
 ```ts
 import { MongoClient } from "mongodb"
-import { startReplicaSet } from "@lakehouse-typescript/mongodb-typescript/server"
+import { startReplicaSet } from "mongodb-typescript/server"
 
 const set = await startReplicaSet({ database: "shop", setName: "inventory" })
 const driver = new MongoClient(set.uri)
@@ -440,7 +440,7 @@ The programmatic API returns a set URI and direct member URIs. Use the driver fo
 
 ```ts
 import { MongoClient } from "mongodb"
-import { startProcessReplicaSet } from "@lakehouse-typescript/mongodb-typescript/server"
+import { startProcessReplicaSet } from "mongodb-typescript/server"
 
 const set = await startProcessReplicaSet({
   directory: "./inventory",
@@ -498,7 +498,7 @@ The following example starts one member per invocation. Each process can read al
 ```ts
 import { X509Certificate } from "node:crypto"
 import { readFile } from "node:fs/promises"
-import { startReplicaMember, type ReplicaPeer } from "@lakehouse-typescript/mongodb-typescript/server"
+import { startReplicaMember, type ReplicaPeer } from "mongodb-typescript/server"
 
 const id = Number(process.env.MEMBER_ID)
 const certs = await Promise.all([0, 1, 2].map(i => readFile(`keys/peer-${i}.crt`)))

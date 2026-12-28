@@ -20,18 +20,15 @@ try {
   const tree = JSON.parse(
     execFileSync('npm', ['ls', '--all', '--json'], { cwd: folder, encoding: 'utf8' }),
   )
-  assert.equal(
-    tree.dependencies['@lakehouse-typescript/mongodb-typescript'].dependencies,
-    undefined,
-  )
+  assert.equal(tree.dependencies['mongodb-typescript'].dependencies, undefined)
   execFileSync(
     process.execPath,
     [
       '--input-type=module',
       '-e',
       `
-    import {MongoDB,EmbeddedClient} from '@lakehouse-typescript/mongodb-typescript'
-    import {NodeGridFSBucket,startConfigMember,startShardMember,startShardedCluster} from '@lakehouse-typescript/mongodb-typescript/server'
+    import {MongoDB,EmbeddedClient} from 'mongodb-typescript'
+    import {NodeGridFSBucket,startConfigMember,startShardMember,startShardedCluster} from 'mongodb-typescript/server'
     assert.equal(typeof startConfigMember,'function')
     assert.equal(typeof startShardMember,'function')
     assert.equal(typeof startShardedCluster,'function')

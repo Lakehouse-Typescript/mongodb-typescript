@@ -6,7 +6,7 @@
 
 The installed CLI is `mongodb`, also available as `mongodb-ts` and `mongodb-typescript`.
 
-Use Node.js 24 and npm. The certificate tests use the OpenSSL 3 command-line tool. The project uses the local package name `@lakehouse-typescript/mongodb-typescript`.
+Use Node.js 24 and npm. The certificate tests use the OpenSSL 3 command-line tool. The project uses the local package name `mongodb-typescript`.
 
 ```sh
 npm ci
@@ -22,7 +22,7 @@ The server allows anonymous access by default. Run it on a trusted local machine
 
 ```js
 import { MongoClient } from "mongodb"
-import { startServer } from "@lakehouse-typescript/mongodb-typescript/server"
+import { startServer } from "mongodb-typescript/server"
 
 const server = await startServer({ database: "shop" })
 const client = new MongoClient(server.uri)
@@ -51,7 +51,7 @@ Use the driver's `serverApi` option to send version 1 with every command, includ
 
 ```js
 import { MongoClient, ServerApiVersion } from "mongodb"
-import { startServer } from "@lakehouse-typescript/mongodb-typescript/server"
+import { startServer } from "mongodb-typescript/server"
 
 const server = await startServer({ database: "shop", requireApiVersion: true })
 const client = new MongoClient(server.uri, {
@@ -77,7 +77,7 @@ Use `npm run test:stable-api` for replica set comparisons with MongoDB 8.0 and `
 Before switching an application to strict mode, run `validateDBMetadata` to check the indexes and views it uses. The check reads the committed catalog and leaves the definitions and documents intact.
 
 ```js
-import { EmbeddedClient } from "@lakehouse-typescript/mongodb-typescript"
+import { EmbeddedClient } from "mongodb-typescript"
 
 const client = new EmbeddedClient()
 try {
@@ -134,7 +134,7 @@ Pass `auth` to `startServer` to require authentication for data operations. Supp
 ```js
 import { randomUUID } from "node:crypto"
 import { MongoClient } from "mongodb"
-import { startServer } from "@lakehouse-typescript/mongodb-typescript/server"
+import { startServer } from "mongodb-typescript/server"
 
 const password = randomUUID()
 const auth = {
@@ -295,7 +295,7 @@ Set `tls` to require encrypted connections on the listener. The server accepts T
 ```js
 import { readFile } from "node:fs/promises"
 import { MongoClient } from "mongodb"
-import { startServer } from "@lakehouse-typescript/mongodb-typescript/server"
+import { startServer } from "mongodb-typescript/server"
 
 const server = await startServer({
   database: "shop",

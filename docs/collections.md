@@ -36,7 +36,7 @@ A new page starts with one visit. When a 32-bit counter grows beyond its range, 
 On inserts and replacements, the engine fills a top-level `new Timestamp(0n)` with the next logical timestamp. Use `bypassEmptyTsReplacement: true` to store the zero value literally.
 
 ```ts
-import { Timestamp } from "@lakehouse-typescript/mongodb-typescript"
+import { Timestamp } from "mongodb-typescript"
 
 await pages.insertOne(
   { _id: pageId, revision: new Timestamp(0n) },
@@ -228,7 +228,7 @@ Choose a dedicated file or IndexedDB name for each client. Use `MongoDB.open()` 
 For frequent small updates, enable incremental storage on a file or IndexedDB store. The first commit writes a full checkpoint. Later commits record changed documents, compressed time-series buckets, collection metadata and new history entries. A transaction spanning databases publishes all these changes together.
 
 ```js
-import { EmbeddedClient } from "@lakehouse-typescript/mongodb-typescript"
+import { EmbeddedClient } from "mongodb-typescript"
 
 const client = await EmbeddedClient.open({
   path: "./orders.client",
@@ -304,7 +304,7 @@ For driver transactions, a write concern error with `errInfo.published` means th
 Use `db.startSession()` to group collection operations under a logical session ID. Inside `withTransaction()`, use the database passed to the callback for every read and write. Committed change events carry the session ID and transaction number.
 
 ```js
-import { EmbeddedClient } from "@lakehouse-typescript/mongodb-typescript"
+import { EmbeddedClient } from "mongodb-typescript"
 
 const client = new EmbeddedClient()
 const db = client.db("shop")
@@ -419,7 +419,7 @@ For an atomic group of updates, run `updateMany()` through the transaction handl
 Use `EmbeddedClient.transaction()` to commit writes across databases in memory or in a durable client. The callback receives a client with `db()` and `bulkWrite()`. Every database shares the same snapshot, including a database first read late in the callback.
 
 ```ts
-import { EmbeddedClient } from "@lakehouse-typescript/mongodb-typescript"
+import { EmbeddedClient } from "mongodb-typescript"
 
 const client = await EmbeddedClient.open({ path: "./shop.client" })
 try {

@@ -50,7 +50,7 @@ The two account values share one string-shaped predicate. Each entry includes a 
 To share a report with masked namespaces, field paths and index names, supply a private key of at least 32 bytes. Reuse the same key to correlate identifiers across reports. The ordinary view already replaces predicate literals with type placeholders.
 
 ```ts
-import { Binary } from "@lakehouse-typescript/mongodb-typescript"
+import { Binary } from "mongodb-typescript"
 
 const keyBytes = crypto.getRandomValues(new Uint8Array(32))
 const masked = await db.queryStats({

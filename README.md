@@ -15,12 +15,14 @@ npm ci
 npm run build
 ```
 
+In this checkout, `mongodb-typescript` resolves to the local build. To use it in another project, run `npm pack` here and install the archive by path with `npm install /path/to/mongodb-typescript-0.1.0.tgz`. The public npm package with the same name is a separate project.
+
 ## Embedded collections
 
 After building, save this as `users.mjs` in the project root and run `node users.mjs`. The example opens an in-memory database in the same process, so you can run it independently of the server. The filter selects Ada and the projection returns just her name.
 
 ```js
-import { MongoDB } from "@lakehouse-typescript/mongodb-typescript"
+import { MongoDB } from "mongodb-typescript"
 
 const db = await MongoDB.open()
 try {
