@@ -199,3 +199,22 @@ test('direct UTF-8 encoding matches BSON across buffer growth and surrogate boun
     }
   }
 })
+
+test('short UTF-8 writes preserve long field names, values and following elements', (t) => {
+  const key = 'x'.repeat(8190) + 'עיר'
+  const value = key + '\0' + '💡'.repeat(3)
+  const doc = { nested: [{ [key]: value }], tail: 'next' }
+  const expected = new Uint8Array(encodeReference(doc))
+  const encode = TextEncoder.prototype.encodeInto
+  for (const maxBytes of [Infinity, 0, 8193, 8200]) {
+    const mock = t.mock.method(TextEncoder.prototype, 'encodeInto', function (text, output) {
+      return encode.call(this, text, output.subarray(0, maxBytes))
+    })
+    const bytes = serialize(doc)
+    mock.mock.restore()
+    assert.equal(bytes.length, calculateObjectSize(doc))
+    assert.equal(Buffer.compare(bytes, expected), 0)
+    assert.deepEqual(deserialize(bytes), doc)
+    assert.deepEqual(decodeReference(bytes), doc)
+  }
+})

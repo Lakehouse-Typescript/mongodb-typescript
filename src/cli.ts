@@ -149,6 +149,7 @@ async function main() {
     console.log(
       'Use --peer-config FILE to start one independent voting member from JSON. Remote driver hosts require TLS and accounts.',
     )
+    console.log(`\nExample:\n  ${cliName} --database orders --port 27017 --path ./orders.db`)
     console.log('\nOptions:\n  -h, --help  Show this help\n  --version   Print the version')
   } else {
     const memberOption =

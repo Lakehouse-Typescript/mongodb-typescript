@@ -45,6 +45,29 @@ The equivalent API is `await startServer({ database: "shop", clientPath: "./shop
 
 Use `{ client }` to share an open embedded client with the server. For one named database, use `{ db }`, `{ path: "./shop.db" }` or the CLI option `--path ./shop.db`. The caller retains ownership of a supplied database or client after server shutdown.
 
+## Transfer exact IDs and decimals
+
+Pass values from the Node.js driver's `BSON` namespace or the `bson` package directly to embedded inserts, `serialize` and `EJSON.stringify`. Canonical Extended JSON keeps the type of each field. Use `useBigInt64` to read signed 64-bit integers as JavaScript `bigint` values for SQL and analytics clients.
+
+```js
+import { BSON } from "mongodb"
+import { EJSON, MongoDB } from "mongodb-typescript"
+
+const db = MongoDB.memory()
+try {
+  const orders = db.collection("orders")
+  const _id = BSON.Long.fromString("9007199254740993")
+  await orders.insertOne({ _id, amount: BSON.Decimal128.fromString("123.450") })
+  const json = EJSON.stringify(await orders.findOne({ _id }), { relaxed: false })
+  const row = EJSON.parse(json, { useBigInt64: true })
+  console.log(row._id, row.amount.toString()) // 9007199254740993n, "123.450"
+} finally {
+  await db.close()
+}
+```
+
+The same `useBigInt64` option works with `EJSON.deserialize` and binary BSON `deserialize`. Dates retain their millisecond values and binary fields retain their subtype and written bytes.
+
 ## Stable API version 1
 
 Use the driver's `serverApi` option to send version 1 with every command, including the handshake, cursor batches and transaction commands. Set `requireApiVersion: true` on a local listener or pass `--require-api-version` to the CLI to require versioned clients. The default accepts both versioned and unversioned clients.

@@ -3,6 +3,7 @@ import { byteLength } from './utf8.js'
 import { ExpressionArray, DistinctArray } from './expression-array.js'
 import { BSONReader } from './bson-reader.js'
 import { dateMillis } from './bson-date.js'
+import { driverType, driverValue } from './driver-bson.js'
 import {
   Binary,
   BSONRegExp,
@@ -80,9 +81,9 @@ class Writer {
     const i = this.reserve(4)
     this.view?.setInt32(i, v, true)
   }
-  long(v: bigint) {
+  long(v: bigint | Long) {
     const i = this.reserve(8)
-    this.view?.setBigInt64(i, v, true)
+    this.view?.setBigInt64(i, typeof v === 'bigint' ? v : v.toBigInt(), true)
   }
   string(v: string, cstring = false) {
     if (cstring) validate(!v.includes('\0'), 'Null byte in cstring')
@@ -94,7 +95,10 @@ class Writer {
       const length = byteLength(v)
       if (!cstring) this.int(length + 1)
       const offset = this.reserve(length + 1)
-      utf8.encodeInto(v, this.bytes.subarray(offset, offset + length))
+      const output = this.bytes.subarray(offset, offset + length)
+      const { read, written } = utf8.encodeInto(v, output)
+      // A short write would leave a zero byte inside a field name or string.
+      if (read < v.length) output.set(utf8.encode(v.slice(read)), written)
       this.bytes[offset + length] = 0
     } else {
       const bytes = utf8.encode(v)
@@ -164,6 +168,8 @@ class Writer {
       mark(8)
       return this.byte(+v)
     }
+    const driver = typeof v === 'object' ? driverType(v) : undefined
+    if (driver && driver !== 'Binary') v = driverValue(v, driver)
     if (
       v instanceof Int32 ||
       (typeof v === 'number' &&
@@ -183,7 +189,7 @@ class Writer {
     }
     if (typeof v === 'bigint' || v instanceof Long) {
       mark(v instanceof Timestamp ? 17 : 18)
-      return this.long(typeof v === 'bigint' ? v : v.toBigInt())
+      return this.long(v)
     }
     if (v instanceof Decimal128) {
       mark(19)
@@ -205,10 +211,10 @@ class Writer {
       mark(127)
       return
     }
-    if (v instanceof Binary || v instanceof Uint8Array) {
+    if (v instanceof Binary || v instanceof Uint8Array || driver === 'Binary') {
       mark(5)
-      const data = v instanceof Binary ? v.value() : v,
-        sub = v instanceof Binary ? v.sub_type : 0
+      const data = v instanceof Uint8Array ? v : v.value(),
+        sub = v instanceof Uint8Array ? 0 : v.sub_type
       this.int(data.length + (sub === 2 ? 4 : 0))
       this.byte(sub)
       if (sub === 2) this.int(data.length)

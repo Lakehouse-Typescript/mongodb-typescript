@@ -1,5 +1,6 @@
 import { binaryParts } from './double-decimal.js'
 import { dateMillis } from './bson-date.js'
+import { driverType } from './driver-bson.js'
 import {
   BSONType,
   Code,
@@ -178,6 +179,23 @@ export function type(v: any): string {
   if (v instanceof MinKey) return 'minKey'
   if (v instanceof MaxKey) return 'maxKey'
   if (Array.isArray(v)) return 'array'
+  // Predicates can contain driver values directly, before any BSON encoding.
+  switch (driverType(v)) {
+    case 'Long':
+      return 'long'
+    case 'Int32':
+      return 'int'
+    case 'Double':
+      return 'double'
+    case 'Decimal128':
+      return 'decimal'
+    case 'ObjectId':
+      return 'objectId'
+    case 'Binary':
+      return 'binData'
+    case 'Timestamp':
+      return 'timestamp'
+  }
   return 'object'
 }
 const order = [
@@ -229,7 +247,8 @@ export function numberParts(n: any) {
 // A double's shortest decimal string may equal a different Decimal128 or Long.
 // Compare the exact binary value and give equivalent index keys the same spelling.
 function comparisonParts(value: any) {
-  if (typeof value !== 'number' && !(value instanceof Double)) return numberParts(value)
+  if (typeof value !== 'number' && !(value instanceof Double) && driverType(value) !== 'Double')
+    return numberParts(value)
   const n = Number(value)
   if (Number.isInteger(n)) return { digits: BigInt(n), exp: 0 }
   const { coefficient, exp } = binaryParts(n)
@@ -264,7 +283,7 @@ export function compare(a: any, b: any, collation?: Pick<Intl.Collator, 'compare
         return Number(dateMillis(a) - dateMillis(b))
       return +a - +b
     case 'timestamp':
-      return a.compare(b)
+      return a.t - b.t || a.i - b.i
     case 'array':
       for (let i = 0; i < Math.min(a.length, b.length); i++) {
         const c = compare(a[i], b[i], collation)
@@ -286,8 +305,8 @@ export function compare(a: any, b: any, collation?: Pick<Intl.Collator, 'compare
       return x.length - y.length
     }
     case 'binData': {
-      const x = a instanceof Binary ? a.value() : a,
-        y = b instanceof Binary ? b.value() : b
+      const x = a instanceof Uint8Array ? a : a.value(),
+        y = b instanceof Uint8Array ? b : b.value()
       return x.length - y.length || (a.sub_type ?? 0) - (b.sub_type ?? 0) || bytes(x, y)
     }
     case 'dbPointer': {
@@ -319,7 +338,7 @@ export function key(v: any): string {
     case 'number': {
       if (
         !Number.isFinite(Number(v)) &&
-        !(v instanceof Decimal128 && !/Infinity|NaN/.test(String(v)))
+        !(type(v) === 'decimal' && !/Infinity|NaN/.test(String(v)))
       )
         return 'n' + String(v)
       let { digits, exp } = comparisonParts(v)

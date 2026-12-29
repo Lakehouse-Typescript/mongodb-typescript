@@ -1,4 +1,5 @@
 import { dateMillis, fromMillis } from './bson-date.js'
+import { driverType, driverValue } from './driver-bson.js'
 import {
   Binary,
   BSONRegExp,
@@ -20,6 +21,9 @@ import {
 interface Options {
   relaxed?: boolean
 }
+interface ReadOptions extends Options {
+  useBigInt64?: boolean
+}
 export function encodeBinary(data: Uint8Array) {
   let raw = ''
   for (let i = 0; i < data.length; i += 16384)
@@ -31,6 +35,8 @@ function serialize(v: any, options: Options = {}): any {
   const convert = (x: any) => serialize(x, options)
   if (v === undefined) return { $undefined: true }
   if (v === null || typeof v === 'string' || typeof v === 'boolean') return v
+  const driver = typeof v === 'object' ? driverType(v) : undefined
+  if (driver && driver !== 'Binary') v = driverValue(v, driver)
   if (v instanceof Timestamp) return { $timestamp: { t: v.t, i: v.i } }
   if (v instanceof Long || typeof v === 'bigint')
     return relaxed ? Number(v) : { $numberLong: String(v) }
@@ -56,11 +62,11 @@ function serialize(v: any, options: Options = {}): any {
     return { $numberDouble: text }
   }
   if (v instanceof ObjectId) return { $oid: v.toHexString() }
-  if (v instanceof Binary || v instanceof Uint8Array)
+  if (v instanceof Binary || v instanceof Uint8Array || driver === 'Binary')
     return {
       $binary: {
-        base64: encodeBinary(v instanceof Binary ? v.buffer : v),
-        subType: (v instanceof Binary ? v.sub_type : 0).toString(16).padStart(2, '0'),
+        base64: encodeBinary(v instanceof Uint8Array ? v : v.value()),
+        subType: (v instanceof Uint8Array ? 0 : v.sub_type).toString(16).padStart(2, '0'),
       },
     }
   if (v instanceof Date)
@@ -91,7 +97,7 @@ const tags = new Set(
     ' ',
   ),
 )
-function deserialize(v: any, options: Options = {}): any {
+function deserialize(v: any, options: ReadOptions = {}): any {
   const { relaxed = true } = options
   const convert = (x: any) => deserialize(x, options)
   if (!v || typeof v !== 'object') return v
@@ -106,6 +112,12 @@ function deserialize(v: any, options: Options = {}): any {
   const text = () => {
     valid(typeof value === 'string')
     return value as string
+  }
+  const int64 = (input: unknown) => {
+    validate(typeof input === 'string' && /^[+-]?\d+$/.test(input), 'Invalid Extended JSON ' + tag)
+    const n = BigInt(input)
+    valid(n === BigInt.asIntN(64, n))
+    return n
   }
   const fields = (...names: string[]) =>
     valid(
@@ -123,9 +135,8 @@ function deserialize(v: any, options: Options = {}): any {
       return relaxed ? Number(n) : n
     }
     case '$numberLong': {
-      const n = Long.fromString(text())
-      valid(n.toBigInt() === BigInt(value))
-      return relaxed ? Number(n) : n
+      const n = int64(value)
+      return options.useBigInt64 ? n : relaxed ? Number(n) : new Long(n)
     }
     case '$numberDouble': {
       valid(/^(?:[+-]?(?:(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?|Infinity)|NaN)$/.test(text()))
@@ -171,9 +182,7 @@ function deserialize(v: any, options: Options = {}): any {
     case '$date': {
       if (typeof value !== 'string') {
         fields('$numberLong')
-        const ms = Long.fromString(value.$numberLong).toBigInt()
-        valid(ms === BigInt(value.$numberLong))
-        return fromMillis(ms)
+        return fromMillis(int64(value.$numberLong))
       }
       const date = new Date(value)
       valid(Number.isFinite(+date))
@@ -190,7 +199,7 @@ function deserialize(v: any, options: Options = {}): any {
 export const EJSON = {
   serialize,
   deserialize,
-  parse(input: string, options?: Options): Document {
+  parse(input: string, options?: ReadOptions): Document {
     return deserialize(JSON.parse(input), options)
   },
   stringify(input: any, options?: Options): string {

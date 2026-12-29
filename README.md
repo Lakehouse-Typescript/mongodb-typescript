@@ -1,6 +1,6 @@
-# MongoDB TypeScript — Embedded BSON document database for Node.js
+# MongoDB TypeScript
 
-Query BSON documents in process or connect a MongoDB driver to a local server. Create indexes, combine collections in aggregation pipelines and follow updates with resumable change streams.
+Store and query BSON documents directly in Node.js or connect a MongoDB driver to a local server. Build indexes, combine collections in aggregation pipelines and resume change streams from a saved position.
 
 Node.js 24+ · [Quick start](#quick-start) · [Features](https://github.com/Lakehouse-Typescript/mongodb-typescript/blob/main/FEATURES.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs)
 
@@ -8,18 +8,18 @@ Node.js 24+ · [Quick start](#quick-start) · [Features](https://github.com/Lake
 
 ## Quick start
 
-Build the local package from the repository root.
+Build from the repository root. Here, `mongodb-typescript` resolves to your local build.
 
 ```sh
 npm ci
 npm run build
 ```
 
-In this checkout, `mongodb-typescript` resolves to the local build. To use it in another project, run `npm pack` here and install the archive by path with `npm install /path/to/mongodb-typescript-0.1.0.tgz`. The public npm package with the same name is a separate project.
+The public npm package named `mongodb-typescript` is a separate project. To use this build elsewhere, run `npm pack` here and install the archive in your app with `npm install /path/to/mongodb-typescript-0.1.0.tgz`.
 
 ## Embedded collections
 
-After building, save this as `users.mjs` in the project root and run `node users.mjs`. The example opens an in-memory database in the same process, so you can run it independently of the server. The filter selects Ada and the projection returns just her name.
+Save this as `users.mjs` in the repository root and run `node users.mjs`. The query selects adults from an in-memory collection. Only Ada is 18 or older, and the projection keeps just her name.
 
 ```js
 import { MongoDB } from "mongodb-typescript"
@@ -44,7 +44,9 @@ try {
 
 ## Connect a driver
 
-Run `node dist/cli.js --port 0 --database shop --path ./shop.db` and copy the printed URI into your driver. The server starts on loopback with anonymous access. Use a trusted local machine or [configure accounts and roles](https://github.com/Lakehouse-Typescript/mongodb-typescript/blob/main/docs/drivers.md#local-accounts-and-database-roles).
+Start a local server with `node dist/cli.js --port 0 --database shop --path ./shop.db`. It picks a free port and prints the URI to use with your driver.
+
+The server listens on loopback and allows anonymous access by default. Use a trusted local machine or [configure accounts and roles](https://github.com/Lakehouse-Typescript/mongodb-typescript/blob/main/docs/drivers.md#local-accounts-and-database-roles).
 
 ## Change streams
 
