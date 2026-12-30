@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { MongoClient } from 'mongodb'
 import { MongoDB } from '../dist/index.js'
-import { addIndex, select, store, table } from '../dist/indexes.js'
+import { addIndex, select, store, table } from '../dist/indexes/indexes.js'
 import { startServer } from '../dist/server.js'
 
 const docs = Array.from({ length: 96 }, (_, i) => ({

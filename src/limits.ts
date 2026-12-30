@@ -1,5 +1,5 @@
 import { check, fail, type Doc } from './values.js'
-import { serialize, deserialize } from './bson.js'
+import { serialize, deserialize } from './bson/bson.js'
 
 export const maxDocumentSize = 16 * 1024 * 1024
 // Internal BSON objects can also carry command fields around a document.

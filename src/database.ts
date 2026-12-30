@@ -4,22 +4,26 @@ import {
   uuidTarget,
   readByUUID,
   type CollectionIdentity,
-} from './collection-uuid.js'
+} from './catalog/collection-uuid.js'
 import {
   metadataCatalog,
   metadataOptions,
   validateMetadata,
   type ValidateDBMetadataOptions,
-} from './api-metadata.js'
-import { naturalRows } from './clustered.js'
-import { GridFSBucket, type GridFSBucketOptions } from './gridfs.js'
-import type { QueryStatsConfiguration, QueryStatsEntry, QueryStatsOptions } from './query-stats.js'
+} from './commands/api-metadata.js'
+import { naturalRows } from './catalog/clustered.js'
+import { GridFSBucket, type GridFSBucketOptions } from './storage/gridfs.js'
+import type {
+  QueryStatsConfiguration,
+  QueryStatsEntry,
+  QueryStatsOptions,
+} from './query/query-stats.js'
 import {
   analyzeKey,
   type AnalyzeShardKeyOptions,
   type AnalyzeShardKeyResult,
   type ShardKeyPattern,
-} from './analyze-shard-key.js'
+} from './sharding/analyze-shard-key.js'
 import {
   analysisRouting,
   analysisCatalog,
@@ -32,17 +36,22 @@ import {
   type QueryAnalysis,
   type QueryAnalyzerOptions,
   type SampledQuery,
-} from './query-sampling.js'
+} from './query/query-sampling.js'
 import {
   catalogRoots,
   type CatalogRoots,
   type ListClusterCatalogOptions,
   type ClusterCatalogEntry,
-} from './cluster-catalog.js'
-import { replicaCatalog, type ApplyReplica } from './replication.js'
-import { databaseHash, type DbHashOptions } from './db-hash.js'
-import { rangeCollection } from './range-stats.js'
-import { backupLock, type FsyncResult, type FsyncOptions, type FsyncLockResult } from './backup.js'
+} from './cluster/cluster-catalog.js'
+import { replicaCatalog, type ApplyReplica } from './replication/replication.js'
+import { databaseHash, type DbHashOptions } from './storage/db-hash.js'
+import { rangeCollection } from './query/planning/range-stats.js'
+import {
+  backupLock,
+  type FsyncResult,
+  type FsyncOptions,
+  type FsyncLockResult,
+} from './storage/backup.js'
 import {
   validateCommand,
   validationSnapshot,
@@ -50,19 +59,24 @@ import {
   type ValidationSnapshot,
   type ValidationContext,
   type ValidateOptions,
-} from './validate.js'
+} from './catalog/validate.js'
 import {
   aggregationMemory,
   AggregationMemory,
   type AggregationLimits,
-} from './aggregation-memory.js'
-import { retryCollection, retryRegistry, type RetryBatch, type WriteKind } from './retry-writes.js'
+} from './aggregation/aggregation-memory.js'
+import {
+  retryCollection,
+  retryRegistry,
+  type RetryBatch,
+  type WriteKind,
+} from './write/retry-writes.js'
 import {
   readPoint,
   parseConcern,
   type ReadPoint,
   type SnapshotHistoryOptions,
-} from './read-concern.js'
+} from './replication/read-concern.js'
 import {
   operationRegistry,
   type CurrentOperation,
@@ -77,8 +91,8 @@ import {
   type SettingsTarget,
   type QuerySettings,
   type QueryConfiguration,
-} from './query-settings.js'
-import { embeddedSession } from './embedded-session.js'
+} from './query/query-settings.js'
+import { embeddedSession } from './write/embedded-session.js'
 import {
   SessionCache,
   killFilter,
@@ -88,7 +102,7 @@ import {
   timeoutMinutes,
   type SessionId,
   type SessionRecord,
-} from './sessions.js'
+} from './write/sessions.js'
 import { checkBatch, continueBatch, type BatchSource } from './batch-source.js'
 import {
   moveCollection,
@@ -97,7 +111,7 @@ import {
   renameWithin,
   type RenameOptions,
   type RenameRequest,
-} from './rename.js'
+} from './catalog/rename.js'
 import {
   listDatabases,
   listCollections,
@@ -107,32 +121,32 @@ import {
   type ListCollectionsOptions,
   type CollectionName,
   type CollectionInfo,
-} from './catalog.js'
+} from './catalog/catalog.js'
 import {
   TransactionWrites,
   transactionIdentity,
   transactionReadConcern,
   type ClientTransactionOptions,
   type TransactionIdentity,
-} from './transaction-state.js'
+} from './write/transaction-state.js'
 import {
   databaseStats,
   mountedDatabase,
   statsContext,
   type DatabaseStatsOptions,
-} from './statistics.js'
-import { constants, variables } from './options.js'
+} from './aggregation/window/statistics.js'
+import { constants, variables } from './query/options.js'
 import { now } from './metrics.js'
-import { resizeCapped, type CappedLimit } from './capped.js'
-import { timeSeries } from './timeseries.js'
+import { resizeCapped, type CappedLimit } from './catalog/capped.js'
+import { timeSeries } from './timeseries/timeseries.js'
 import {
   CommitQueue,
   openStorage,
   type StorageOptions,
   type SnapshotStorage,
-} from './persistence.js'
-import { modifyIndex, type ModifyCollectionOptions } from './collmod.js'
-import { expired, hasTTL, interval, type TTLStats } from './ttl.js'
+} from './storage/persistence.js'
+import { modifyIndex, type ModifyCollectionOptions } from './commands/collmod.js'
+import { expired, hasTTL, interval, type TTLStats } from './catalog/ttl.js'
 import {
   ChangeStream,
   created,
@@ -144,13 +158,13 @@ import {
   type History,
   type HistoryOptions,
   type Mutation,
-} from './changes.js'
-import { bucketSource, documents } from './views.js'
-import { aggregate, type AggregateOptions } from './aggregate.js'
+} from './change-streams/changes.js'
+import { bucketSource, documents } from './catalog/views.js'
+import { aggregate, type AggregateOptions } from './aggregation/aggregate.js'
 import type { Doc } from './values.js'
-import { type Binary, Long, type ObjectId, type UUID } from './bson.js'
-import { Collection, CollectionReader, type CollectionOptions } from './collection.js'
-import { Cursor } from './cursor.js'
+import { type Binary, Long, type ObjectId, type UUID } from './bson/bson.js'
+import { Collection, CollectionReader, type CollectionOptions } from './catalog/collection.js'
+import { Cursor } from './query/cursor.js'
 import {
   type State,
   addIndex,
@@ -163,7 +177,7 @@ import {
   configure,
   type CreateOptions,
   type Table,
-} from './indexes.js'
+} from './indexes/indexes.js'
 import { check, clone, equal, numeric } from './values.js'
 
 export interface MemoryOptions {
@@ -233,7 +247,7 @@ export interface Access {
   session?: SessionId
   retry?: RetryBatch
   track?(cursor: Cursor): void
-  operationTime(): import('./bson.js').Timestamp
+  operationTime(): import('./bson/bson.js').Timestamp
   operations(): Operations
   catalogRoots(): CatalogRoots
   querySettings(): readonly QueryConfiguration[]
@@ -683,7 +697,7 @@ export class MongoDB {
       subscribe,
       receiver,
       prepareReplica,
-      limitChangeStreams(time: () => import('./bson.js').Timestamp) {
+      limitChangeStreams(time: () => import('./bson/bson.js').Timestamp) {
         journal.committedTime = time
         return () => {
           for (const wake of journal.waiters) wake()
@@ -1167,7 +1181,7 @@ export class MongoDB {
     this.#assertOpen()
     check(!this.#staged, 'Session management is unavailable in transactions', 263)
   }
-  startSession(options: import('./embedded-session.js').SessionOptions = {}) {
+  startSession(options: import('./write/embedded-session.js').SessionOptions = {}) {
     this.#checkSessions()
     return embeddedSession(
       this[sessionCache],

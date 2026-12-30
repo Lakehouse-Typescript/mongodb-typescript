@@ -4,7 +4,7 @@ import { connect as secure } from 'node:tls'
 import { once } from 'node:events'
 import { deflateSync, inflateSync, zstdCompressSync, zstdDecompressSync } from 'node:zlib'
 import { BSON } from 'mongodb'
-import { snappy, unsnappy } from '../dist/snappy.js'
+import { snappy, unsnappy } from '../dist/network/snappy.js'
 
 const codecs = [
   null,

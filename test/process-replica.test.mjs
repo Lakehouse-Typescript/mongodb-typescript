@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { MongoClient, Long } from 'mongodb'
 import { startProcessReplicaSet } from '../dist/server.js'
-import { readSnapshot } from '../dist/storage.js'
+import { readSnapshot } from '../dist/storage/storage.js'
 
 const items = (c, name = 'shop') => c.db(name).collection('items')
 const admin = (c, cmd) => c.db('admin').command(cmd)

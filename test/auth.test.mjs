@@ -9,8 +9,8 @@ import { once } from 'node:events'
 import { createInterface } from 'node:readline'
 import { MongoClient } from 'mongodb'
 import { startServer } from '../dist/server.js'
-import { listen } from '../dist/listener.js'
-import { preparePassword } from '../dist/saslprep.js'
+import { listen } from '../dist/network/listener.js'
+import { preparePassword } from '../dist/security/saslprep.js'
 
 const password = randomUUID()
 const root = { user: 'operator', pwd: password, roles: ['root'] }

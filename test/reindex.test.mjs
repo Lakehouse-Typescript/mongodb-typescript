@@ -7,7 +7,7 @@ import { test } from 'node:test'
 import { MongoClient } from 'mongodb'
 import { MongoDB } from '../dist/index.js'
 import { startServer, startShardedCluster } from '../dist/server.js'
-import { validationSnapshot } from '../dist/validate.js'
+import { validationSnapshot } from '../dist/catalog/validate.js'
 
 const table = (db) => db[validationSnapshot]().state.get('items')
 function fixture(t) {

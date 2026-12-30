@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { MongoDB } from '../dist/index.js'
-import { select, store, table, addIndex } from '../dist/indexes.js'
-import { sortPage, sortValues } from '../dist/sorter.js'
+import { select, store, table, addIndex } from '../dist/indexes/indexes.js'
+import { sortPage, sortValues } from '../dist/query/planning/sorter.js'
 
 const fixture = (n) => Array.from({ length: n }, (_, i) => ({ _id: i, k: 0, p: i % 3 }))
 const ids = (rows) => rows.map((row) => row._id)

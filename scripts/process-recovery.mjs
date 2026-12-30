@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { MongoClient } from 'mongodb'
-import { readSnapshot } from '../dist/storage.js'
+import { readSnapshot } from '../dist/storage/storage.js'
 import { startProcessReplicaSet } from '../dist/server.js'
 
 const items = (client, db) => client.db(db).collection('items')

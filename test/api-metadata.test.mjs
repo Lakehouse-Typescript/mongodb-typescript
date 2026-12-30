@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { BSON, MongoClient } from 'mongodb'
 import { EmbeddedClient, MongoDB } from '../dist/index.js'
-import { mergeMetadata, validateMetadata } from '../dist/api-metadata.js'
+import { mergeMetadata, validateMetadata } from '../dist/commands/api-metadata.js'
 import { startServer, startShardedCluster } from '../dist/server.js'
 
 const apiParameters = { version: '1', strict: true, deprecationErrors: true }

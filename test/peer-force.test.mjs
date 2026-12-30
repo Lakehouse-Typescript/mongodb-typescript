@@ -6,7 +6,7 @@ import { MongoClient } from 'mongodb'
 import { fixture, until } from '../scripts/peer-fixture.mjs'
 import { startReplicaMember } from '../dist/server.js'
 import { EmbeddedClient } from '../dist/index.js'
-import { readSnapshot } from '../dist/storage.js'
+import { readSnapshot } from '../dist/storage/storage.js'
 
 const w = (n) => ({ writeConcern: { w: n, wtimeoutMS: 6000 } })
 const read = { readPreference: 'secondaryPreferred' }

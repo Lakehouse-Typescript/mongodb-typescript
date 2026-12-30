@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { MongoError } from '../dist/index.js'
-import { listen } from '../dist/listener.js'
+import { listen } from '../dist/network/listener.js'
 
 // Faults are scoped to one test server and configured in-process by the fixture runner.
 export async function fixtureServer(transactions = false, auth, start = listen) {

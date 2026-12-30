@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { setImmediate } from 'node:timers/promises'
-import { addIndex, copyTable, select, store, table } from '../dist/indexes.js'
+import { addIndex, copyTable, select, store, table } from '../dist/indexes/indexes.js'
 
 // Keep the cursors alive while collecting the previous version of the table.
 // Explicit GC is limited to this standalone diagnostic.

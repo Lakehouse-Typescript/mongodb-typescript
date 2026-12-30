@@ -7,7 +7,7 @@ import 'fake-indexeddb/auto'
 import { MongoClient } from 'mongodb'
 import { MongoDB, EmbeddedClient, FileCommitError, Long, Decimal128 } from '../dist/index.js'
 import { startServer } from '../dist/server.js'
-import { decodeClient, sameRevision } from '../dist/storage.js'
+import { decodeClient, sameRevision } from '../dist/storage/storage.js'
 
 async function file(t) {
   const dir = await mkdtemp(join(tmpdir(), 'mdbts-client-'))

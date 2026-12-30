@@ -1,5 +1,5 @@
-import { Long } from './bson.js'
-import type { Table, Plan } from './indexes.js'
+import { Long } from './bson/bson.js'
+import type { Table, Plan } from './indexes/indexes.js'
 
 export const now = () => globalThis.performance?.now() ?? Date.now()
 export const indexUsage = () => ({ ops: 0n, since: new Date() })

@@ -5,8 +5,8 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { MongoClient } from 'mongodb'
 import { MongoDB, calculateObjectSize, Decimal128, Long, MinKey, MaxKey } from '../dist/index.js'
-import { TreeMap } from '../dist/tree.js'
-import { validationSnapshot } from '../dist/validate.js'
+import { TreeMap } from '../dist/storage/tree.js'
+import { validationSnapshot } from '../dist/catalog/validate.js'
 import { startServer } from '../dist/server.js'
 
 function fixture(t) {

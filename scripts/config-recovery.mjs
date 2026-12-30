@@ -11,7 +11,7 @@ import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { MongoClient } from 'mongodb'
 import { startShardedCluster } from '../dist/server.js'
-import { readSnapshot } from '../dist/storage.js'
+import { readSnapshot } from '../dist/storage/storage.js'
 
 // Inject faults only in the forked configuration and shard processes under test.
 function preload(directory) {

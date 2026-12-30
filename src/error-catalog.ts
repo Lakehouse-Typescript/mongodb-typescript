@@ -1,12 +1,12 @@
 import { MongoError } from './values.js'
 
 export { MongoError, MongoInvalidArgumentError } from './values.js'
-export { BulkWriteError } from './collection.js'
+export { BulkWriteError } from './catalog/collection.js'
 export { ClientBulkWriteError } from './client.js'
-export { IndexConversionError } from './collmod.js'
-export { FileCommitError } from './file.js'
-export { GridFSError } from './gridfs.js'
-export { BSONError } from './bson-types.js'
+export { IndexConversionError } from './commands/collmod.js'
+export { FileCommitError } from './storage/file.js'
+export { GridFSError } from './storage/gridfs.js'
+export { BSONError } from './bson/bson-types.js'
 
 /** Match MongoError and optionally narrow its code. */
 export function isMongoError<Code extends MongoError['code']>(

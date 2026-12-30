@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { MongoClient } from 'mongodb'
 import { startProcessReplicaSet } from '../dist/server.js'
-import { readSnapshot, snapshot } from '../dist/storage.js'
+import { readSnapshot, snapshot } from '../dist/storage/storage.js'
 
 const rows = (client, name = 'items') => client.db('shop').collection(name)
 const admin = (c, cmd) => c.db('admin').command(cmd)

@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import { MongoClient } from 'mongodb'
 import { EmbeddedClient, MongoDB, Long, UUID, Binary } from '../dist/index.js'
 import { startServer } from '../dist/server.js'
-import { decode, encode } from '../dist/storage.js'
-import { store } from '../dist/indexes.js'
+import { decode, encode } from '../dist/storage/storage.js'
+import { store } from '../dist/indexes/indexes.js'
 
 function memory() {
   return {

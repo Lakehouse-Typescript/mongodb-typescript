@@ -7,8 +7,8 @@ import { join } from 'node:path'
 import { MongoClient } from 'mongodb'
 import { fixture, until } from '../scripts/peer-fixture.mjs'
 import { startReplicaMember } from '../dist/server.js'
-import { readSnapshot } from '../dist/storage.js'
-import { bootstrap, quorum } from '../dist/peer-membership.js'
+import { readSnapshot } from '../dist/storage/storage.js'
+import { bootstrap, quorum } from '../dist/replication/peer-membership.js'
 
 const wc = (w, wtimeoutMS = 5000) => ({ writeConcern: { w, wtimeoutMS } })
 const code = (n) => (e) => e.code === n
@@ -298,7 +298,7 @@ test('change streams wait for a data majority and resume on the original cursor'
 })
 
 test('arbiter endpoints are permanent and restricted to election metadata', async (t) => {
-  const { configuration, transport } = await import('../dist/peer-transport.js')
+  const { configuration, transport } = await import('../dist/replication/peer-transport.js')
   const f = await fixture(3, 3500)
   const [a, b, c] = f.configs
   c.members[2].arbiterOnly = true

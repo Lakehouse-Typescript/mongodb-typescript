@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { MongoClient, Long } from 'mongodb'
 import { MongoDB } from '../dist/index.js'
-import { addIndex, copyTable, select, store, table } from '../dist/indexes.js'
+import { addIndex, copyTable, select, store, table } from '../dist/indexes/indexes.js'
 import { startServer } from '../dist/server.js'
 
 const fixture = () => Array.from({ length: 4 }, (_, i) => ({ _id: i + 1, n: (i + 1) * 10 }))

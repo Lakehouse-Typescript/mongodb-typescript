@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { MongoClient, Long } from 'mongodb'
 import { startShardedCluster } from '../dist/server.js'
-import { readSnapshot, snapshot } from '../dist/storage.js'
+import { readSnapshot, snapshot } from '../dist/storage/storage.js'
 
 const ns = 'shop.items'
 const opts = { maxAwaitTimeMS: 25, batchSize: 1 }

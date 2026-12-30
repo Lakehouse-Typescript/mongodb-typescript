@@ -2,9 +2,9 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { MongoClient } from 'mongodb'
 import { MongoDB, Long, Double, Decimal128 } from '../dist/index.js'
-import { addIndex, store, table } from '../dist/indexes.js'
-import { countQuery, countPrefix } from '../dist/count.js'
-import { TreeMap } from '../dist/tree.js'
+import { addIndex, store, table } from '../dist/indexes/indexes.js'
+import { countQuery, countPrefix } from '../dist/commands/count.js'
+import { TreeMap } from '../dist/storage/tree.js'
 import { startServer } from '../dist/server.js'
 
 function fixture(t) {

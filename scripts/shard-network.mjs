@@ -8,7 +8,7 @@ import { createInterface } from 'node:readline'
 import { setTimeout as delay } from 'node:timers/promises'
 import { MongoClient } from 'mongodb'
 import { configFixture } from './config-fixture.mjs'
-import { readSnapshot } from '../dist/storage.js'
+import { readSnapshot } from '../dist/storage/storage.js'
 
 const f = await configFixture(3, ['127.0.0.4', '127.0.0.5', '127.0.0.6'])
 const { ca, clusterId, configServers } = f

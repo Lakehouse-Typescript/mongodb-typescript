@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { MongoClient } from 'mongodb'
 import { fixture, until } from './peer-fixture.mjs'
-import { readSnapshot, decodeClient } from '../dist/storage.js'
+import { readSnapshot, decodeClient } from '../dist/storage/storage.js'
 import { startReplicaMember } from '../dist/server.js'
 
 // Stop at each durable boundary of replacing a divergent branch.

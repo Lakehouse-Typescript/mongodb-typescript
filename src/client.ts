@@ -1,14 +1,18 @@
-import { modifyRequest } from './write-plan.js'
-import { parseCollectionUUID, type CollectionIdentity } from './collection-uuid.js'
-import { strictApi } from './api-index.js'
-import type { ValidateDBMetadataOptions } from './api-metadata.js'
-import type { FsyncOptions, FsyncResult, FsyncLockResult } from './backup.js'
-import { retryCollection, type RetryBatch } from './retry-writes.js'
-import { parseRename, type RenameOptions } from './rename.js'
-import type { Collection } from './collection.js'
-import type { ListDatabasesOptions, ListDatabasesResult, DatabaseNamesResult } from './catalog.js'
-import type { StorageOptions } from './persistence.js'
-import type { ClientTransactionOptions } from './transaction-state.js'
+import { modifyRequest } from './write/write-plan.js'
+import { parseCollectionUUID, type CollectionIdentity } from './catalog/collection-uuid.js'
+import { strictApi } from './commands/api-index.js'
+import type { ValidateDBMetadataOptions } from './commands/api-metadata.js'
+import type { FsyncOptions, FsyncResult, FsyncLockResult } from './storage/backup.js'
+import { retryCollection, type RetryBatch } from './write/retry-writes.js'
+import { parseRename, type RenameOptions } from './catalog/rename.js'
+import type { Collection } from './catalog/collection.js'
+import type {
+  ListDatabasesOptions,
+  ListDatabasesResult,
+  DatabaseNamesResult,
+} from './catalog/catalog.js'
+import type { StorageOptions } from './storage/persistence.js'
+import type { ClientTransactionOptions } from './write/transaction-state.js'
 import type {
   ChangeStream,
   SplitChangeEvent,
@@ -16,11 +20,11 @@ import type {
   ChangeEvent,
   ChangeStreamOptions,
   HistoryOptions,
-} from './changes.js'
+} from './change-streams/changes.js'
 import { MongoDB, checkDatabaseName, createGroup, type DatabaseGroup } from './database.js'
-import { validateArrayFilters, validateUpdate } from './update.js'
+import { validateArrayFilters, validateUpdate } from './write/update.js'
 import { MongoError, argument, check, object, type Doc } from './values.js'
-import type { CollectionOptions, UpdateOptions } from './collection.js'
+import type { CollectionOptions, UpdateOptions } from './catalog/collection.js'
 
 interface Model extends CollectionIdentity {
   namespace: string
@@ -189,8 +193,8 @@ export interface ClientOptions {
   pipelineLengthLimit?: number
   maxBSONDepth?: number
   allowDiskUseByDefault?: boolean
-  aggregationLimits?: import('./aggregation-memory.js').AggregationLimits
-  snapshotHistory?: import('./read-concern.js').SnapshotHistoryOptions
+  aggregationLimits?: import('./aggregation/aggregation-memory.js').AggregationLimits
+  snapshotHistory?: import('./replication/read-concern.js').SnapshotHistoryOptions
   ttlMonitorIntervalMS?: number
 }
 export interface ClientOpenOptions extends ClientOptions, StorageOptions {}

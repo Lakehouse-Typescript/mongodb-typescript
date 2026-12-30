@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import 'fake-indexeddb/auto'
 import { MongoClient, Long as DriverLong } from 'mongodb'
-import { decodeColumn } from '../dist/bson-column.js'
+import { decodeColumn } from '../dist/bson/bson-column.js'
 import { MongoDB, EmbeddedClient, Long, BSONDate, Binary } from '../dist/index.js'
 import { startServer } from '../dist/server.js'
 const manual = { ttlMonitorIntervalMS: 0 }

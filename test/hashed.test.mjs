@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { MongoClient } from 'mongodb'
 import { MongoDB, Long, Decimal128 } from '../dist/index.js'
 import { startServer } from '../dist/server.js'
-import { hashedIndexKey } from '../dist/hashed-key.js'
+import { hashedIndexKey } from '../dist/indexes/hashed-key.js'
 
 function fixture(t) {
   const db = MongoDB.memory()

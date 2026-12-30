@@ -1,5 +1,5 @@
-import { Channel } from '../dist/replica-channel.js'
-import { shardFence } from '../dist/router-turn.js'
+import { Channel } from '../dist/replication/replica-channel.js'
+import { shardFence } from '../dist/sharding/router-turn.js'
 import { mkdtemp, rm, readFile, readdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { test } from 'node:test'

@@ -1,6 +1,6 @@
-import { binaryParts } from './double-decimal.js'
-import { dateMillis } from './bson-date.js'
-import { driverType } from './driver-bson.js'
+import { binaryParts } from './bson/double-decimal.js'
+import { dateMillis } from './bson/bson-date.js'
+import { driverType } from './bson/driver-bson.js'
 import {
   BSONType,
   Code,
@@ -21,7 +21,7 @@ import {
   BSONRegExp,
   type Document,
   type DepthPolicy,
-} from './bson.js'
+} from './bson/bson.js'
 
 export type Doc = Document
 export type Sort = Record<string, 1 | -1 | { $meta: 'textScore' }>

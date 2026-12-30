@@ -1,6 +1,6 @@
-import type { FindReader } from './cursor.js'
+import type { FindReader } from './query/cursor.js'
 import type { MongoDB } from './database.js'
-import type { Plan, State, Table } from './indexes.js'
+import type { Plan, State, Table } from './indexes/indexes.js'
 import { MongoError, type Doc } from './values.js'
 
 export const batchSource = Symbol('batchSource')

@@ -1,15 +1,15 @@
-import { QueryStatsStore } from './query-stats.js'
-import { Binary, calculateObjectSize, hex, Long, ObjectId, Timestamp, UUID } from './bson.js'
+import { QueryStatsStore } from './query/query-stats.js'
+import { Binary, calculateObjectSize, hex, Long, ObjectId, Timestamp, UUID } from './bson/bson.js'
 import { now } from './metrics.js'
-import { queryInteger } from './numeric-predicates.js'
-import { compile } from './query.js'
-import { sessionId, type SessionId } from './sessions.js'
+import { queryInteger } from './expressions/numeric-predicates.js'
+import { compile } from './query/query.js'
+import { sessionId, type SessionId } from './write/sessions.js'
 import { MongoError, check, clone, numeric, object, type Doc } from './values.js'
 
 export const operationRegistry = Symbol('operationRegistry')
 export const wireOperation = Symbol('wireOperation')
 export interface ReadRequest {
-  snapshot?: import('./read-concern.js').ReadPoint
+  snapshot?: import('./replication/read-concern.js').ReadPoint
   after?: Timestamp
   command: Doc
   options: object
@@ -59,7 +59,7 @@ export interface Connection {
   clientMetadata?: Doc
 }
 export interface CursorActivity {
-  api: import('./stable-api.js').ApiParameters
+  api: import('./network/stable-api.js').ApiParameters
   owner?: Binary
   atClusterTime?: Timestamp
   info: CursorInfo
@@ -279,7 +279,7 @@ function activeRow(op: Running, time: string, truncate?: boolean): CurrentOperat
 }
 export class Operations {
   readonly queryStats = new QueryStatsStore()
-  profile(cmd: Doc, table: import('./indexes.js').Table | undefined, started: number) {
+  profile(cmd: Doc, table: import('./indexes/indexes.js').Table | undefined, started: number) {
     const op: Running | undefined = Reflect.get(cmd, wireOperation)
     return this.queryStats.begin(cmd, table, op?.connection?.clientMetadata, started)
   }

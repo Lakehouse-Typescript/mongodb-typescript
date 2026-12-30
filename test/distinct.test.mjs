@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { MongoClient } from 'mongodb'
 import { MongoDB, Long, Double, Decimal128, serialize } from '../dist/index.js'
-import { addIndex, store, table } from '../dist/indexes.js'
-import { distinctQuery } from '../dist/distinct.js'
+import { addIndex, store, table } from '../dist/indexes/indexes.js'
+import { distinctQuery } from '../dist/commands/distinct.js'
 import { startServer } from '../dist/server.js'
 
 function fixture(t) {

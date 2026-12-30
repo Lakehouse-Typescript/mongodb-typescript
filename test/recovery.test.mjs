@@ -13,7 +13,7 @@ import {
   utimes,
   symlink,
 } from 'node:fs/promises'
-import { Commands } from '../dist/commands.js'
+import { Commands } from '../dist/commands/commands.js'
 import { FileCommitError, MongoDB, UUID } from '../dist/index.js'
 
 async function open(t) {

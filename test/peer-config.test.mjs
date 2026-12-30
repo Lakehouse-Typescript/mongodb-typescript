@@ -1,14 +1,14 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import { readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { configuration, transport } from '../dist/peer-transport.js'
-import { readSnapshot } from '../dist/storage.js'
+import { configuration, transport } from '../dist/replication/peer-transport.js'
+import { readSnapshot } from '../dist/storage/storage.js'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Long, MongoClient } from 'mongodb'
 import { fixture, until } from '../scripts/peer-fixture.mjs'
 import { startReplicaMember } from '../dist/server.js'
-import { quorum, bootstrap } from '../dist/peer-membership.js'
+import { quorum, bootstrap } from '../dist/replication/peer-membership.js'
 
 const admin = (c, cmd) => c.db('admin').command(cmd)
 const hello = (c) => admin(c, { hello: 1 })

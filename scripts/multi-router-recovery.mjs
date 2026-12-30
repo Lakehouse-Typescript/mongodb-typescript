@@ -7,7 +7,7 @@ import { writeFile, readFile, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { MongoClient } from 'mongodb'
-import { Channel } from '../dist/replica-channel.js'
+import { Channel } from '../dist/replication/replica-channel.js'
 import { shardServices } from './shard-fixture.mjs'
 import { until } from './peer-fixture.mjs'
 

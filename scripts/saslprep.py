@@ -31,4 +31,4 @@ lines = ["// RFC 3454 Unicode 3.2 tables. Regenerate with python3 scripts/saslpr
 for name, tables in classes.items():
     flags = "gu" if name in ("space", "ignored") else "u"
     lines.append(f"export const {name} = /[{pattern(*tables)}]/{flags}")
-Path("src/saslprep-tables.ts").write_text("\n".join(lines) + "\n")
+Path("src/security/saslprep-tables.ts").write_text("\n".join(lines) + "\n")

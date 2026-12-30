@@ -6,8 +6,8 @@ import { join } from 'node:path'
 import { MongoClient } from 'mongodb'
 import { Binary, Code, BSONSymbol, EmbeddedClient, MongoDB, UUID } from '../dist/index.js'
 import { startServer } from '../dist/server.js'
-import { validationSnapshot } from '../dist/validate.js'
-import { TreeMap } from '../dist/tree.js'
+import { validationSnapshot } from '../dist/catalog/validate.js'
+import { TreeMap } from '../dist/storage/tree.js'
 
 function fixture(t) {
   const db = MongoDB.memory({ databaseName: 'warehouse' })

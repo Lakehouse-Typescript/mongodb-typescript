@@ -5,7 +5,7 @@ import { syncBuiltinESMExports } from 'node:module'
 import { once } from 'node:events'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
-import { readSnapshot } from '../dist/storage.js'
+import { readSnapshot } from '../dist/storage/storage.js'
 import { MongoDB, EmbeddedClient } from '../dist/index.js'
 
 // Intercept filesystem boundaries in disposable child processes only.

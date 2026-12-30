@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { MongoClient } from 'mongodb'
 import { fixture, until } from './peer-fixture.mjs'
-import { readSnapshot } from '../dist/storage.js'
+import { readSnapshot } from '../dist/storage/storage.js'
 import { startReplicaMember } from '../dist/server.js'
 
 // Pause after the atomic rename, while the election queue still owns the

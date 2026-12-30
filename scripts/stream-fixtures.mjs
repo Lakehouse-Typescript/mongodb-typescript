@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile, readdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { openRouter } from '../dist/sharded-cluster.js'
+import { openRouter } from '../dist/sharding/sharded-cluster.js'
 import { join } from 'node:path'
 import { MongoClient, MongoServerError } from 'mongodb'
 import { fixtureServer } from './fixtures.mjs'

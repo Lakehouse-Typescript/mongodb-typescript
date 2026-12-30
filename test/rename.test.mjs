@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { MongoClient, MongoWriteConcernError, UUID as DriverUUID } from 'mongodb'
 import { EmbeddedClient, FileCommitError, Long, MongoDB, UUID } from '../dist/index.js'
 import { startServer } from '../dist/server.js'
-import { sameRevision } from '../dist/storage.js'
+import { sameRevision } from '../dist/storage/storage.js'
 import 'fake-indexeddb/auto'
 
 function adapter() {

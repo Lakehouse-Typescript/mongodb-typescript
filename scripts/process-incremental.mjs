@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { MongoClient } from 'mongodb'
 import { startProcessReplicaSet } from '../dist/server.js'
-import { readSnapshot } from '../dist/storage.js'
+import { readSnapshot } from '../dist/storage/storage.js'
 
 const docs = 1024,
   updates = 48,

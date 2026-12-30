@@ -1,4 +1,4 @@
-import { configEngine } from '../dist/config-engine.js'
+import { configEngine } from '../dist/cluster/config-engine.js'
 import { createServer } from 'node:net'
 import { once } from 'node:events'
 import { test } from 'node:test'

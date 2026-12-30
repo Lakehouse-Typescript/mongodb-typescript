@@ -4,7 +4,7 @@ import { readFile, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Long, MongoClient } from 'mongodb'
 import { startReplicaMember } from '../dist/server.js'
-import { readSnapshot } from '../dist/storage.js'
+import { readSnapshot } from '../dist/storage/storage.js'
 import { fixture, until } from '../scripts/peer-fixture.mjs'
 
 async function setup(t, count = 3, extra = {}) {
@@ -202,7 +202,7 @@ test('member configuration, directory leases, and checksummed election state pro
 })
 
 test('a voter persists its ballot before responding and binds votes to the configured certificate and set', async (t) => {
-  const { configuration, transport } = await import('../dist/peer-transport.js')
+  const { configuration, transport } = await import('../dist/replication/peer-transport.js')
   const f = await fixture(3, 4000)
   const [a, b, c] = f.configs
   const config = JSON.stringify([configuration(a), 4, false, false])

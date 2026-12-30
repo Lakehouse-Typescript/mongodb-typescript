@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { MongoClient, ReadPreference } from 'mongodb'
 import { startShardedCluster } from '../dist/server.js'
-import { readSnapshot, snapshot } from '../dist/storage.js'
+import { readSnapshot, snapshot } from '../dist/storage/storage.js'
 
 const ns = 'shop.items'
 async function setup(t, shards = 1, options = {}) {

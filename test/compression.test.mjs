@@ -2,9 +2,9 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { MongoClient } from 'mongodb'
 import { startServer, startReplicaSet } from '../dist/server.js'
-import { crc32c, frames, parse, maxMessage } from '../dist/protocol.js'
-import { WireTraffic } from '../dist/wire-compression.js'
-import { snappy, unsnappy } from '../dist/snappy.js'
+import { crc32c, frames, parse, maxMessage } from '../dist/network/protocol.js'
+import { WireTraffic } from '../dist/network/wire-compression.js'
+import { snappy, unsnappy } from '../dist/network/snappy.js'
 import { exercise, wire, message } from '../scripts/compression-fixture.mjs'
 
 async function setup(t, options = {}) {

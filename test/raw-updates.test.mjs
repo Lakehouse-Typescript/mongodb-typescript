@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { MongoClient } from 'mongodb'
 import { Long, MongoDB } from '../dist/index.js'
 import { startServer } from '../dist/server.js'
-import { decode, encode } from '../dist/storage.js'
+import { decode, encode } from '../dist/storage/storage.js'
 
 const raw = { showRawUpdateDescription: true }
 const images = { changeStreamPreAndPostImages: { enabled: true } }

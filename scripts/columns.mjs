@@ -14,7 +14,7 @@ import {
   deserialize,
 } from 'bson'
 import { MongoDB, serialize as localBytes, deserialize as read } from '../dist/index.js'
-import { unpack } from '../dist/timeseries.js'
+import { unpack } from '../dist/timeseries/timeseries.js'
 import { MongoClient } from 'mongodb'
 import { startServer } from '../dist/server.js'
 import { reference } from './reference.mjs'

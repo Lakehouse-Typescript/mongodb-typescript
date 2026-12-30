@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { MongoDB } from '../dist/index.js'
-import { TreeMap } from '../dist/tree.js'
+import { TreeMap } from '../dist/storage/tree.js'
 const db = MongoDB.memory()
 const at = TreeMap.prototype.at,
   range = TreeMap.prototype.range

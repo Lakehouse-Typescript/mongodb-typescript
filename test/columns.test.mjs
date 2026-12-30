@@ -14,8 +14,8 @@ import {
   fromHex,
   hex,
 } from '../dist/index.js'
-import { encodeColumn, decodeColumn } from '../dist/bson-column.js'
-import { packable, packWords, unpackWord } from '../dist/simple8b.js'
+import { encodeColumn, decodeColumn } from '../dist/bson/bson-column.js'
+import { packable, packWords, unpackWord } from '../dist/bson/simple8b.js'
 
 const column = (hex) => new Binary(fromHex(hex), 7)
 const unpack = {

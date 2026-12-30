@@ -9,8 +9,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { MongoClient } from 'mongodb'
 import { startServer } from '../dist/server.js'
-import { readSnapshot } from '../dist/storage.js'
-import { restrictions } from '../dist/restrictions.js'
+import { readSnapshot } from '../dist/storage/storage.js'
+import { restrictions } from '../dist/query/restrictions.js'
 import { certificates } from '../scripts/certificates.mjs'
 
 const admin = { user: 'operator', pwd: randomUUID(), roles: ['root'] }

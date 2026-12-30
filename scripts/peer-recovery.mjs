@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { MongoClient } from 'mongodb'
 import { fixture, until } from './peer-fixture.mjs'
-import { readSnapshot } from '../dist/storage.js'
+import { readSnapshot } from '../dist/storage/storage.js'
 
 // Test-only preload. Pause one CLI process after its proposal is durable or
 // just before its local commit marker is renamed, following a majority vote.

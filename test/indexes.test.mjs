@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { TreeMap } from '../dist/tree.js'
+import { TreeMap } from '../dist/storage/tree.js'
 import { MongoDB } from '../dist/index.js'
 
 function random(seed) {

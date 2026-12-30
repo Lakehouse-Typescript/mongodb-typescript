@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { MongoClient } from 'mongodb'
 import { MongoDB, Long, Decimal128 } from '../dist/index.js'
 import { startServer } from '../dist/server.js'
-import { TreeMap } from '../dist/tree.js'
+import { TreeMap } from '../dist/storage/tree.js'
 
 const sample = (size) => ({ $sample: { size } })
 const score = { $meta: 'randVal' }

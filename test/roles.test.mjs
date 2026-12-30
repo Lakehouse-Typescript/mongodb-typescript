@@ -6,8 +6,8 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { MongoClient } from 'mongodb'
 import { startServer } from '../dist/server.js'
-import { readSnapshot } from '../dist/storage.js'
-import { catalogFrom, resolveRoles } from '../dist/roles.js'
+import { readSnapshot } from '../dist/storage/storage.js'
+import { catalogFrom, resolveRoles } from '../dist/security/roles.js'
 
 const root = { user: 'operator', pwd: randomUUID(), roles: ['root'] }
 const person = { user: 'clerk', db: 'sales', pwd: randomUUID(), roles: ['desk'] }

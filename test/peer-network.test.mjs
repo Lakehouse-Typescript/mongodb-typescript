@@ -8,8 +8,8 @@ import { fileURLToPath } from 'node:url'
 import { MongoClient } from 'mongodb'
 import { fixture, until } from '../scripts/peer-fixture.mjs'
 import { startReplicaMember, startServer } from '../dist/server.js'
-import { configuration } from '../dist/peer-transport.js'
-import { hostName } from '../dist/peer-address.js'
+import { configuration } from '../dist/replication/peer-transport.js'
+import { hostName } from '../dist/replication/peer-address.js'
 
 test('address validation distinguishes bind interfaces from advertised endpoints and preserves local identities', async (t) => {
   const f = await fixture()
@@ -239,8 +239,8 @@ test('a set uses private voting routes and advertises only driver endpoints acro
 })
 
 test('a slow voter can finish an old transfer while the majority crosses multiple checkpoints', async (t) => {
-  const { transport } = await import('../dist/peer-transport.js')
-  const { readSnapshot } = await import('../dist/storage.js')
+  const { transport } = await import('../dist/replication/peer-transport.js')
+  const { readSnapshot } = await import('../dist/storage/storage.js')
   const { readdir } = await import('node:fs/promises')
   const f = await fixture(3, 15000)
   const [a, b, c] = f.configs

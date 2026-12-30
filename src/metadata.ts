@@ -1,4 +1,4 @@
-import { double } from './arithmetic.js'
+import { double } from './expressions/arithmetic.js'
 import { check, object, type Doc } from './values.js'
 
 export type MetadataReader = (row: Doc) => any

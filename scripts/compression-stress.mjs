@@ -5,7 +5,7 @@ import { once } from 'node:events'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { MongoClient, BSON } from 'mongodb'
-import { unsnappy } from '../dist/snappy.js'
+import { unsnappy } from '../dist/network/snappy.js'
 import { message, wire } from './compression-fixture.mjs'
 
 // Use a separate process so synchronous client decoding never runs on the

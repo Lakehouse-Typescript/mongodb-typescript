@@ -10,8 +10,8 @@ import { createInterface } from 'node:readline'
 import { MongoClient } from 'mongodb'
 import { certificates } from '../scripts/certificates.mjs'
 import { startServer } from '../dist/server.js'
-import { listen } from '../dist/listener.js'
-import { certificateSubject } from '../dist/tls.js'
+import { listen } from '../dist/network/listener.js'
+import { certificateSubject } from '../dist/security/tls.js'
 
 let fixture, tls, auth
 const operator = { user: 'operator', pwd: randomUUID(), roles: ['root'] }

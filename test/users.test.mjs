@@ -8,7 +8,7 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { createInterface } from 'node:readline'
 import { MongoClient } from 'mongodb'
-import { AccountDirectory } from '../dist/user-store.js'
+import { AccountDirectory } from '../dist/security/user-store.js'
 import { startServer } from '../dist/server.js'
 import { certificates } from '../scripts/certificates.mjs'
 

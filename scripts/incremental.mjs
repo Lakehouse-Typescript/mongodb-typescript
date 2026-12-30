@@ -3,7 +3,7 @@ import { mkdtemp, readFile, readdir, stat, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { EmbeddedClient } from '../dist/index.js'
-import { readSnapshot } from '../dist/storage.js'
+import { readSnapshot } from '../dist/storage/storage.js'
 
 const dir = await mkdtemp(join(tmpdir(), 'mdbts-incremental-'))
 const docs = 4096,

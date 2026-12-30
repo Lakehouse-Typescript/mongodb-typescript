@@ -7,8 +7,8 @@ import 'fake-indexeddb/auto'
 import { MongoClient } from 'mongodb'
 import { MongoDB, EmbeddedClient, Long, Decimal128 } from '../dist/index.js'
 import { startServer } from '../dist/server.js'
-import { readSnapshot, snapshot } from '../dist/storage.js'
-import { TreeMap } from '../dist/tree.js'
+import { readSnapshot, snapshot } from '../dist/storage/storage.js'
+import { TreeMap } from '../dist/storage/tree.js'
 
 async function file(t) {
   const dir = await mkdtemp(join(tmpdir(), 'mdbts-incremental-'))

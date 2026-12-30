@@ -6,8 +6,8 @@ import { join } from 'node:path'
 import { MongoClient, BSON, Long as DriverLong } from 'mongodb'
 import { MongoDB, EmbeddedClient, Long, UUID, FileCommitError } from '../dist/index.js'
 import { startServer } from '../dist/server.js'
-import { listen } from '../dist/listener.js'
-import { Commands } from '../dist/commands.js'
+import { listen } from '../dist/network/listener.js'
+import { Commands } from '../dist/commands/commands.js'
 
 async function wire(t, options = {}, fixtures) {
   const server = await listen({ transactions: true, ...options }, fixtures)

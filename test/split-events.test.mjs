@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { MongoClient } from 'mongodb'
 import { MongoDB, EmbeddedClient, calculateObjectSize } from '../dist/index.js'
-import { splitEvent } from '../dist/split-event.js'
+import { splitEvent } from '../dist/change-streams/split-event.js'
 import { startServer } from '../dist/server.js'
 
 const M = 1024 ** 2

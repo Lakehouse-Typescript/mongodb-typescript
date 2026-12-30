@@ -5,7 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { MongoClient, UUID as DriverUUID, Binary as DriverBinary } from 'mongodb'
 import { EmbeddedClient, MongoDB, UUID, Binary, fromHex } from '../dist/index.js'
 import { startServer } from '../dist/server.js'
-import { Commands } from '../dist/commands.js'
+import { Commands } from '../dist/commands/commands.js'
 
 const local = { $listLocalSessions: {} }
 const stored = { $listSessions: {} }

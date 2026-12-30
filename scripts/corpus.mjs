@@ -2,7 +2,7 @@ import { EJSON } from '../dist/index.js'
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
-import { calculateObjectSize, serialize, deserialize, Decimal128 } from '../dist/bson.js'
+import { calculateObjectSize, serialize, deserialize, Decimal128 } from '../dist/bson/bson.js'
 const dir = process.env.BSON_CORPUS
 assert.ok(dir, 'Set BSON_CORPUS to the upstream bson-corpus/tests directory')
 let count = 0,

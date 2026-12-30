@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { MongoClient, BSON } from 'mongodb'
 import { MongoDB, Long, Double, UUID, Binary, serialize } from '../dist/index.js'
 import { startServer } from '../dist/server.js'
-import { validationSnapshot } from '../dist/validate.js'
+import { validationSnapshot } from '../dist/catalog/validate.js'
 
 const hash = (...chunks) => {
   const h = createHash('md5')

@@ -1,7 +1,7 @@
-import { splitStage, validateSplit } from './split-event.js'
-import { aggregationPath } from './aggregation-path.js'
-import { expression, validateExpression } from './expressions.js'
-import { projector, unsetFields } from './projection.js'
+import { splitStage, validateSplit } from './change-streams/split-event.js'
+import { aggregationPath } from './aggregation/aggregation-path.js'
+import { expression, validateExpression } from './expressions/expressions.js'
+import { projector, unsetFields } from './query/projection.js'
 import { check, fail, object, own, put, type Doc } from './values.js'
 
 interface Assignment {

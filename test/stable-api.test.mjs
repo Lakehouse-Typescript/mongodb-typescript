@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { MongoClient, ServerApiVersion } from 'mongodb'
-import { ApiMetrics } from '../dist/stable-api.js'
+import { ApiMetrics } from '../dist/network/stable-api.js'
 import { startServer, startReplicaSet, startShardedCluster } from '../dist/server.js'
 
 const version = { apiVersion: '1' }

@@ -4,9 +4,9 @@ import { test } from 'node:test'
 import { MongoClient } from 'mongodb'
 import { MongoDB, EmbeddedClient } from '../dist/index.js'
 import { startServer } from '../dist/server.js'
-import { sortedEntries } from '../dist/sorter.js'
-import { sortBudget } from '../dist/sort-budget.js'
-import { aggregationMemory } from '../dist/aggregation-memory.js'
+import { sortedEntries } from '../dist/query/planning/sorter.js'
+import { sortBudget } from '../dist/query/planning/sort-budget.js'
+import { aggregationMemory } from '../dist/aggregation/aggregation-memory.js'
 
 const name = 'internalQueryMaxBlockingSortMemoryUsageBytes',
   flag = 'allowDiskUseByDefault'
