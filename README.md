@@ -2,7 +2,7 @@
 
 Store and query BSON documents directly in Node.js or connect a MongoDB driver to a local server. Build indexes, combine collections in aggregation pipelines and resume change streams from a saved position.
 
-Node.js 24+ · [Quick start](#quick-start) · [CLI](#command-line) · [Features](https://github.com/Lakehouse-Typescript/mongodb-typescript/blob/main/FEATURES.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs)
+Node.js 24+ · [Quick start](#quick-start) · [Install from source](#install-from-source) · [CLI](#command-line) · [Features](https://github.com/Lakehouse-Typescript/mongodb-typescript/blob/main/FEATURES.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs)
 
 <a id="run-from-source"></a>
 
@@ -15,7 +15,7 @@ npm ci
 npm run build
 ```
 
-The public npm package named `mongodb-typescript` is a separate project. To use this build elsewhere, run `npm pack` here and install the archive in your app with `npm install /path/to/mongodb-typescript-0.1.0.tgz`.
+The public npm package named `mongodb-typescript` is a separate project. [Install from source](#install-from-source) to use this build in your app.
 
 ## Embedded collections
 
@@ -69,3 +69,15 @@ After `npm run build`, use `node dist/cli.js --help` for options or `node dist/c
 Use `--database` to name the database and `--path` to keep it between sessions. Choose a fresh file for each independent example so a later query sees just that example’s documents.
 
 [Connect shards and routers](https://github.com/Lakehouse-Typescript/mongodb-typescript/blob/main/docs/clusters.md#local-sharded-clusters) or explore the [compatibility checks](https://github.com/Lakehouse-Typescript/mongodb-typescript/blob/main/docs/verification.md).
+
+## Install from source
+
+From the repository root, install this checkout in a temporary project. The last command prints the version of the installed `mongodb` CLI.
+
+```sh
+npm install
+app=$(mktemp -d)
+npm pack --silent --pack-destination "$app"
+npm --prefix "$app" install "$app"/*.tgz
+"$app/node_modules/.bin/mongodb" --version
+```

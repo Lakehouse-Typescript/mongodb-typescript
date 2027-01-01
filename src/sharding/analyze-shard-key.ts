@@ -338,3 +338,5 @@ export function analyzeKey(
     )
   return result
 }
+
+export type { Monotonicity as ShardKeyMonotonicity }

@@ -18,6 +18,7 @@ export type {
   AnalyzeShardKeyResult,
   KeyCharacteristics,
   ShardKeyPattern,
+  ShardKeyMonotonicity,
 } from './sharding/analyze-shard-key.js'
 export type {
   QueryAnalyzerOptions,
@@ -65,7 +66,7 @@ export type {
   CollectionName,
   CollectionInfo,
 } from './catalog/catalog.js'
-export type { ClientTransactionOptions } from './write/transaction-state.js'
+export type { ClientTransactionOptions, TransactionIdentity } from './write/transaction-state.js'
 export type { DatabaseStatsOptions } from './aggregation/window/statistics.js'
 export type { CountOptions, CountPlan } from './commands/count.js'
 export type { CappedLimit } from './catalog/capped.js'
