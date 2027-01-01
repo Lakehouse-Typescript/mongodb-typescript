@@ -1,6 +1,8 @@
 # MongoDB drivers, authorization and TLS
 
-[Quick start](../README.md) · [Start a local server](#start-a-local-server) · [Use the official Node.js driver locally](#use-the-official-nodejs-driver-locally) · [Stable API version 1](#stable-api-version-1) · [Check stored definitions against the Stable API](#check-stored-definitions-against-the-stable-api) · [Wire compression](#wire-compression) · [Local accounts and database roles](#local-accounts-and-database-roles)
+[Project overview](../README.md) · [Quick start](../README.md#quick-start) · [CLI](../README.md#command-line) · [Features](../FEATURES.md)
+
+[Start a local server](#start-a-local-server) · [Use the official Node.js driver locally](#use-the-official-nodejs-driver-locally) · [Stable API version 1](#stable-api-version-1) · [Check stored definitions against the Stable API](#check-stored-definitions-against-the-stable-api) · [Wire compression](#wire-compression) · [Local accounts and database roles](#local-accounts-and-database-roles)
 
 ## Start a local server
 

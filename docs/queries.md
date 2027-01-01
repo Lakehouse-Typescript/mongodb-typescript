@@ -1,6 +1,8 @@
 # MongoDB query plans, indexes and catalogs
 
-[Quick start](../README.md) · [Inspect query plans](#inspect-query-plans) · [Inspect query statistics](#inspect-query-statistics) · [Manage query settings](#manage-query-settings) · [Analyze a candidate shard key](#analyze-a-candidate-shard-key) · [Sample documents](#sample-documents) · [Read through a view](#read-through-a-view)
+[Project overview](../README.md) · [Quick start](../README.md#quick-start) · [CLI](../README.md#command-line) · [Features](../FEATURES.md)
+
+[Inspect query plans](#inspect-query-plans) · [Inspect query statistics](#inspect-query-statistics) · [Manage query settings](#manage-query-settings) · [Analyze a candidate shard key](#analyze-a-candidate-shard-key) · [Sample documents](#sample-documents) · [Read through a view](#read-through-a-view)
 
 ## Inspect query plans
 

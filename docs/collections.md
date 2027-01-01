@@ -1,6 +1,8 @@
 # Collections, writes and transactions
 
-[Quick start](../README.md) · [Select fields from a document](#select-fields-from-a-document) · [Update a counter and record the time](#update-a-counter-and-record-the-time) · [Store an empty BSON timestamp](#store-an-empty-bson-timestamp) · [Update selected array elements](#update-selected-array-elements) · [Add, order, and remove array values](#add-order-and-remove-array-values) · [Return a document and its write result](#return-a-document-and-its-write-result)
+[Project overview](../README.md) · [Quick start](../README.md#quick-start) · [CLI](../README.md#command-line) · [Features](../FEATURES.md)
+
+[Select fields from a document](#select-fields-from-a-document) · [Update a counter and record the time](#update-a-counter-and-record-the-time) · [Store an empty BSON timestamp](#store-an-empty-bson-timestamp) · [Update selected array elements](#update-selected-array-elements) · [Add, order, and remove array values](#add-order-and-remove-array-values) · [Return a document and its write result](#return-a-document-and-its-write-result)
 
 Use `db.collection<User>("users")` to type document inserts and read results. The engine generates an ObjectId for each new document that omits `_id`. Query filters accept BSON documents, dot paths, expressions and array conditions.
 

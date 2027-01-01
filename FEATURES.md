@@ -1,6 +1,6 @@
 # MongoDB TypeScript features
 
-[Quick start](README.md#run-from-source) · [Project overview](README.md)
+[Project overview](README.md) · [Quick start](README.md#quick-start) · [CLI](README.md#command-line)
 
 - **[Embed collections](README.md#embedded-collections)** Store BSON documents and query them from Node.js.
 - **[Watch for changes](README.md#change-streams)** Consume a stream of document updates and resume from a saved position.

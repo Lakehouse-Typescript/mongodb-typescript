@@ -1,6 +1,8 @@
 # Local sharding and replication
 
-[Quick start](../README.md) · [Local sharded clusters](#local-sharded-clusters) · [Local replica sets](#local-replica-sets) · [Independent voting members](#independent-voting-members) · [Retryable driver writes](#retryable-driver-writes)
+[Project overview](../README.md) · [Quick start](../README.md#quick-start) · [CLI](../README.md#command-line) · [Features](../FEATURES.md)
+
+[Local sharded clusters](#local-sharded-clusters) · [Local replica sets](#local-replica-sets) · [Independent voting members](#independent-voting-members) · [Retryable driver writes](#retryable-driver-writes)
 
 ## Local sharded clusters
 

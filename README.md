@@ -67,9 +67,24 @@ Run `npx mongodb-database --help` for options or `npx mongodb-database --version
 
 Use `--database` to name the database and `--path` to keep it between sessions. Choose a fresh file for each independent example so a later query sees just that example’s documents.
 
+## Run the example locally
+
+After installing dependencies, run `npm run demo` from the repository root to try the [local example](examples/quickstart.mjs). The projection returns Ada’s name.
+
 ## Install from source
 
-From the repository root, install this checkout in a temporary project. The last command prints the version of the installed `mongodb` CLI.
+### Run the local CLI
+
+After `npm install` and `npm run build` in the repository root, use these commands to see the options and version for `mongodb`.
+
+```sh
+npm run --silent cli -- --help
+npm run --silent cli -- --version
+```
+
+### Test the npm archive
+
+Pack the checkout and install the archive in a temporary project. The final command prints the version of `mongodb` from that project.
 
 ```sh
 npm install

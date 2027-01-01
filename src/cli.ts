@@ -150,7 +150,7 @@ async function main() {
       'Use --peer-config FILE to start one independent voting member from JSON. Remote driver hosts require TLS and accounts.',
     )
     console.log(`\nExample:\n  ${cliName} --database orders --port 27017 --path ./orders.db`)
-    console.log('\nOptions:\n  -h, --help  Show this help\n  --version   Print the version')
+    console.log('\nOptions:\n  -h, --help  Show this help\n  --version   Print the installed version')
   } else {
     const memberOption =
       values['config-member-config'] !== undefined ? 'config-member-config' : 'shard-member-config'

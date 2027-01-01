@@ -1,6 +1,8 @@
 # Time series, aggregation and GridFS
 
-[Quick start](../README.md) · [Store time-series measurements](#store-time-series-measurements) · [Calculate and round numeric fields](#calculate-and-round-numeric-fields) · [Search and slice text](#search-and-slice-text) · [Filter and update bit flags](#filter-and-update-bit-flags) · [Work with arrays and sets](#work-with-arrays-and-sets) · [Join orders to inventory](#join-orders-to-inventory)
+[Project overview](../README.md) · [Quick start](../README.md#quick-start) · [CLI](../README.md#command-line) · [Features](../FEATURES.md)
+
+[Store time-series measurements](#store-time-series-measurements) · [Calculate and round numeric fields](#calculate-and-round-numeric-fields) · [Search and slice text](#search-and-slice-text) · [Filter and update bit flags](#filter-and-update-bit-flags) · [Work with arrays and sets](#work-with-arrays-and-sets) · [Join orders to inventory](#join-orders-to-inventory)
 
 ## Store time-series measurements
 

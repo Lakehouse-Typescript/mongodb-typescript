@@ -1,6 +1,8 @@
 # MongoDB verification and compatibility
 
-[Quick start](../README.md) · [Verification](#verification) · [Compatibility scope](#compatibility-scope)
+[Project overview](../README.md) · [Quick start](../README.md#quick-start) · [CLI](../README.md#command-line) · [Features](../FEATURES.md)
+
+[Verification](#verification) · [Compatibility scope](#compatibility-scope)
 
 ## Verification
 
