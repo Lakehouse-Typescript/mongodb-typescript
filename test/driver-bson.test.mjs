@@ -9,7 +9,7 @@ import {
   calculateObjectSize,
   deserialize,
   serialize,
-} from 'mongodb-typescript'
+} from 'mongodb-database'
 
 const canonical = { relaxed: false }
 const exact = { useBigInt64: true }

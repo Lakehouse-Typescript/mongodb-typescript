@@ -4,25 +4,26 @@
 
 ## Start a local server
 
-The installed CLI is `mongodb`, also available as `mongodb-ts` and `mongodb-typescript`.
+The installed CLI is `mongodb`, also available as `mongodb-ts` and `mongodb-database`.
 
-Use Node.js 24 and npm. The certificate tests use the OpenSSL 3 command-line tool. The project uses the local package name `mongodb-typescript`.
+Use Node.js 24 or newer. Install the package in your application or [build it from source](../README.md#install-from-source). The certificate tests use the OpenSSL 3 command-line tool.
 
 ```sh
-npm ci
-npm run build
-node dist/cli.js --port 0 --database shop --path ./shop.db
+npm install mongodb-database
+npx mongodb-database --port 0 --database shop --path ./shop.db
 ```
 
 Copy the printed connection URI into your driver. The example uses `--port 0` to select an available port. Omit the flag to use port 27017. The server listens on IPv4 loopback by default. Use `--host ::1` for IPv6 loopback. Stop the server with Ctrl+C.
 
-The server allows anonymous access by default. Run it on a trusted local machine. Add [local accounts](#local-accounts-and-database-roles) to require sign-in for data operations. To work entirely in one process, go straight to [embedded collections](../README.md#embedded-collections) after building.
+The server allows anonymous access by default. Run it on a trusted local machine. Add [local accounts](#local-accounts-and-database-roles) to require sign-in for data operations. To work entirely in one process, go straight to [embedded collections](../README.md#embedded-collections) after installation.
 
 ## Use the official Node.js driver locally
 
+Install the driver with `npm install mongodb` alongside `mongodb-database`.
+
 ```js
 import { MongoClient } from "mongodb"
-import { startServer } from "mongodb-typescript/server"
+import { startServer } from "mongodb-database/server"
 
 const server = await startServer({ database: "shop" })
 const client = new MongoClient(server.uri)
@@ -38,7 +39,7 @@ try {
 The default server hosts multiple databases in memory. For durable transactions across databases, use a client file and enable driver transactions.
 
 ```sh
-node dist/cli.js --port 0 --database shop --client-path ./shop.client --transactions
+npx mongodb-database --port 0 --database shop --client-path ./shop.client --transactions
 ```
 
 The equivalent API is `await startServer({ database: "shop", clientPath: "./shop.client", transactions: true })`. Use the same `session` for each operation inside `session.withTransaction()`, including `client.bulkWrite()`. The server saves all participating databases and their change events together.
@@ -51,7 +52,7 @@ Pass values from the Node.js driver's `BSON` namespace or the `bson` package dir
 
 ```js
 import { BSON } from "mongodb"
-import { EJSON, MongoDB } from "mongodb-typescript"
+import { EJSON, MongoDB } from "mongodb-database"
 
 const db = MongoDB.memory()
 try {
@@ -74,7 +75,7 @@ Use the driver's `serverApi` option to send version 1 with every command, includ
 
 ```js
 import { MongoClient, ServerApiVersion } from "mongodb"
-import { startServer } from "mongodb-typescript/server"
+import { startServer } from "mongodb-database/server"
 
 const server = await startServer({ database: "shop", requireApiVersion: true })
 const client = new MongoClient(server.uri, {
@@ -100,7 +101,7 @@ Use `npm run test:stable-api` for replica set comparisons with MongoDB 8.0 and `
 Before switching an application to strict mode, run `validateDBMetadata` to check the indexes and views it uses. The check reads the committed catalog and leaves the definitions and documents intact.
 
 ```js
-import { EmbeddedClient } from "mongodb-typescript"
+import { EmbeddedClient } from "mongodb-database"
 
 const client = new EmbeddedClient()
 try {
@@ -157,7 +158,7 @@ Pass `auth` to `startServer` to require authentication for data operations. Supp
 ```js
 import { randomUUID } from "node:crypto"
 import { MongoClient } from "mongodb"
-import { startServer } from "mongodb-typescript/server"
+import { startServer } from "mongodb-database/server"
 
 const password = randomUUID()
 const auth = {
@@ -277,10 +278,10 @@ For persistent accounts, set `auth.storePath` or use `--auth-store`. The first s
 
 ```sh
 # First start with a private users.json containing an administrator
-node dist/cli.js --auth-file ./users.json --auth-store ./accounts.bson --tls-certificate-key-file ./server.pem
+npx mongodb-database --auth-file ./users.json --auth-store ./accounts.bson --tls-certificate-key-file ./server.pem
 
 # Start again after stopping the first process
-node dist/cli.js --auth-store ./accounts.bson --tls-certificate-key-file ./server.pem
+npx mongodb-database --auth-store ./accounts.bson --tls-certificate-key-file ./server.pem
 ```
 
 In the API, use `auth: { users, storePath: "./accounts.bson" }` on first start and `auth: { storePath: "./accounts.bson" }` to reopen. The file holds salted SCRAM verifiers, account IDs, roles, and custom data. Protect it and its backups with private filesystem permissions. Each change publishes an atomic, checksummed snapshot. Listeners sharing the same file check its revision before handling commands. A competing write can report code 112. Read the current account state before retrying.
@@ -318,7 +319,7 @@ Set `tls` to require encrypted connections on the listener. The server accepts T
 ```js
 import { readFile } from "node:fs/promises"
 import { MongoClient } from "mongodb"
-import { startServer } from "mongodb-typescript/server"
+import { startServer } from "mongodb-database/server"
 
 const server = await startServer({
   database: "shop",
@@ -352,7 +353,7 @@ Use the exact RFC 2253 subject from the client certificate for the `$external` u
 
 ```sh
 openssl x509 -in reader.pem -noout -subject -nameopt RFC2253
-node dist/cli.js --database shop --auth-file ./users.json \
+npx mongodb-database --database shop --auth-file ./users.json \
   --tls-certificate-key-file ./server.pem --tls-ca-file ./ca.pem
 ```
 

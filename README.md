@@ -2,27 +2,24 @@
 
 Store and query BSON documents directly in Node.js or connect a MongoDB driver to a local server. Build indexes, combine collections in aggregation pipelines and resume change streams from a saved position.
 
-Node.js 24+ · [Quick start](#quick-start) · [Install from source](#install-from-source) · [CLI](#command-line) · [Features](https://github.com/Lakehouse-Typescript/mongodb-typescript/blob/main/FEATURES.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE)
+Node.js 24+ · [`mongodb-database` on npm](https://www.npmjs.com/package/mongodb-database) · [Quick start](#quick-start) · [Install from source](#install-from-source) · [CLI](#command-line) · [Features](https://github.com/Lakehouse-Typescript/mongodb-typescript/blob/main/FEATURES.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE)
 
 <a id="run-from-source"></a>
 
 ## Quick start
 
-Build from the repository root. Here, `mongodb-typescript` resolves to your local build.
+Install the embedded database and local server in your Node.js project.
 
 ```sh
-npm ci
-npm run build
+npm install mongodb-database
 ```
-
-[Install from source](#install-from-source) to use this build in your app. The name `mongodb-typescript` on the public npm registry belongs to a separate project.
 
 ## Embedded collections
 
-Save this as `users.mjs` in the repository root and run `node users.mjs`. The query selects adults from an in-memory collection. Only Ada is 18 or older, and the projection keeps just her name.
+Save this as `users.mjs` in your project and run `node users.mjs`. The query selects adults from an in-memory collection. Only Ada is 18 or older, and the projection keeps just her name.
 
 ```js
-import { MongoDB } from "mongodb-typescript"
+import { MongoDB } from "mongodb-database"
 
 const db = await MongoDB.open()
 try {
@@ -44,7 +41,7 @@ try {
 
 ## Connect a driver
 
-Start a local server with `node dist/cli.js --port 0 --database shop --path ./shop.db`. It picks a free port and prints the URI to use with your driver.
+Start a local server with `npx mongodb-database --port 0 --database shop --path ./shop.db`. It picks a free port and prints the URI to use with your driver.
 
 The server listens on loopback and allows anonymous access by default. Use a trusted local machine or [configure accounts and roles](https://github.com/Lakehouse-Typescript/mongodb-typescript/blob/main/docs/drivers.md#local-accounts-and-database-roles).
 
@@ -66,7 +63,7 @@ The server listens on loopback and allows anonymous access by default. Use a tru
 
 ## Command line
 
-After `npm run build`, use `node dist/cli.js --help` for options or `node dist/cli.js --version` to check the version. The installed command is `mongodb`.
+Run `npx mongodb-database --help` for options or `npx mongodb-database --version` to check the installed version. The package also provides the `mongodb` command.
 
 Use `--database` to name the database and `--path` to keep it between sessions. Choose a fresh file for each independent example so a later query sees just that example’s documents.
 

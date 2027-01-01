@@ -74,7 +74,7 @@ import {
   Binary,
   type WithId,
   type Cursor,
-} from 'mongodb-typescript'
+} from 'mongodb-database'
 import {
   startServer,
   type WireCompressor,
@@ -115,7 +115,7 @@ import {
   type StoredServerAuth,
   type X509User,
   type ServerUser,
-} from 'mongodb-typescript/server'
+} from 'mongodb-database/server'
 interface User {
   name: string
   score: number

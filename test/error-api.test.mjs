@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { MongoError, isMongoError } from 'mongodb-typescript/errors'
-import { isMongoError as fromRoot } from 'mongodb-typescript'
+import { MongoError, isMongoError } from 'mongodb-database/errors'
+import { isMongoError as fromRoot } from 'mongodb-database'
 
 test('MongoError matches by class and code', () => {
   assert.equal(fromRoot, isMongoError)

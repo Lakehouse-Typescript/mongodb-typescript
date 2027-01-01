@@ -16,7 +16,7 @@ import {
 
 const invokedName = process.argv[1]?.split(/[\\/]/).pop()
 const cliName =
-  invokedName === 'mongodb-ts' || invokedName === 'mongodb-typescript' ? invokedName : 'mongodb'
+  invokedName === 'mongodb-ts' || invokedName === 'mongodb-database' ? invokedName : 'mongodb'
 
 async function readAccounts(path: string) {
   const contents = await readFile(path, 'utf8')

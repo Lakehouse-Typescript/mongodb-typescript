@@ -1,8 +1,7 @@
 {
-  "name": "mongodb-typescript",
+  "name": "mongodb-database",
   "version": "0.1.0",
   "license": "Apache-2.0",
-  "private": true,
   "description": "Query and aggregate documents in Node.js with an embedded TypeScript database or connect through MongoDB drivers.",
   "keywords": [
     "mongodb",
@@ -183,6 +182,6 @@
   "bin": {
     "mongodb": "./dist/cli.js",
     "mongodb-ts": "./dist/cli.js",
-    "mongodb-typescript": "./dist/cli.js"
+    "mongodb-database": "./dist/cli.js"
   }
 }

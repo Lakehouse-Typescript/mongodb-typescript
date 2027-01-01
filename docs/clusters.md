@@ -7,14 +7,14 @@
 Use a dedicated directory for a loopback router and independent shard processes. Each process maintains its own data file and indexes. The router accepts the official Node.js driver, including retryable writes, sessions and transactions.
 
 ```sh
-node dist/cli.js --port 0 --database shop --shard-directory ./shop-cluster --shards 2
+npx mongodb-database --port 0 --database shop --shard-directory ./shop-cluster --shards 2
 ```
 
 The CLI prints the router URI. Reopen the same directory to restore the saved member names and chunk boundaries. The JavaScript API also exposes each shard's process ID, storage directory, collection statistics and lifecycle controls.
 
 ```js
 import { MongoClient } from "mongodb"
-import { startShardedCluster } from "mongodb-typescript/server"
+import { startShardedCluster } from "mongodb-database/server"
 
 const cluster = await startShardedCluster({
   directory: "./inventory-cluster",
@@ -140,7 +140,7 @@ Save this member configuration as `east-0.json` on the first host. Set the secon
 Start each member with its own configuration file. The service prints its listening address.
 
 ```sh
-mongodb-typescript --shard-member-config east-0.json
+npx mongodb-database --shard-member-config east-0.json
 ```
 
 Save the following as `network.json` on the router host. The CLI reads certificate files relative to the working directory. For an encrypted key, supply `tls.passphraseFile`.
@@ -157,7 +157,7 @@ Save the following as `network.json` on the router host. The CLI reads certifica
 ```
 
 ```sh
-mongodb-typescript --port 0 --shard-directory ./router --shard-network network.json --config-servers 3
+npx mongodb-database --port 0 --shard-directory ./router --shard-network network.json --config-servers 3
 ```
 
 Start every member before the first router launch. For three voters per shard, list three endpoints for each shard and set each service’s `member` to its zero-based array position. The router infers the replicas per shard. Use the same router directory, ordered shard names, member identities and certificate pins on restart. Addresses and ports can change between launches. This example uses local configuration servers. To host the catalog independently, add the configuration endpoints described below before the first launch. Back up the router and every member directory together while the deployment is stopped.
@@ -194,7 +194,7 @@ The document key contains the original values of the shard key fields and `_id`.
 Set `replicasPerShard: 3` when creating a cluster to give each shard three voting processes and separate data directories. The default is one process per shard. The catalog saves the chosen count from one through seven. Reopen with just the directory to reuse the saved layout.
 
 ```sh
-node dist/cli.js --port 0 --shard-directory ./replicated-shop --shards 2 --replicas-per-shard 3
+npx mongodb-database --port 0 --shard-directory ./replicated-shop --shards 2 --replicas-per-shard 3
 ```
 
 Every changed shard prepares its new data on the elected primary and a voting majority before the router publishes the catalog. This durability rule applies even to `w: 1`. Request `w: 3` to wait for all three copies. A write concern timeout reports that the requested acknowledgments took too long. The write can already be committed.
@@ -219,7 +219,7 @@ Use `await shard.stepDown()` to rotate the primary with all members online. Insp
 Use `configServers: 3` in a fresh cluster directory to replicate the routing catalog. In this local layout each configuration voter runs in its own process, stores its own election term, vote and log, and communicates through the router. Choose one through seven members at creation. Reopen with the directory alone to restore the configuration. The default layout uses a single catalog file.
 
 ```sh
-node dist/cli.js --port 0 --shard-directory ./regional-cluster --shards 2 --replicas-per-shard 3 --config-servers 3
+npx mongodb-database --port 0 --shard-directory ./regional-cluster --shards 2 --replicas-per-shard 3 --config-servers 3
 ```
 
 The router confirms the elected primary with a majority before loading placement. Splits, migrations and zone changes require a configuration majority. With one coordinating router, reads and ordinary writes to established ranges can continue from cached placement during a configuration election or quorum loss. A cross-shard transaction prepares every affected partition and records a single decision on a majority of the coordinating shard. Placement changes checkpoint these decisions into a new routing epoch. Recovery applies decisions from the current epoch.
@@ -269,13 +269,13 @@ Save the following as `config-0.json`. Give each host the same ordered member li
 Start each service on its own host with its matching file.
 
 ```sh
-mongodb-typescript --config-member-config config-0.json
+npx mongodb-database --config-member-config config-0.json
 ```
 
 Add a top-level `configServers` array to the router’s `network.json` alongside `shards`. Copy each member’s `host`, `port` and `fingerprint256` in the same order. The router infers the count from this array. An explicit `--config-servers` count must match it. Start the router with a fresh directory and preserve that directory on every restart.
 
 ```sh
-mongodb-typescript --port 0 --shard-directory ./network-router --shard-network network.json
+npx mongodb-database --port 0 --shard-directory ./network-router --shard-network network.json
 ```
 
 In JavaScript, use `startConfigMember(options)` with PEM contents and pass the endpoints as `networkShards.configServers` to `startShardedCluster`. Inspect the service with `await service.status()`. On the router, `cluster.config.members[id].stop()` pauses the control connection and `restart()` restores it. The voter continues participating in elections until you call `await service.close()` on its host. The router retries interrupted configuration connections every 500 ms by default. Set `networkShards.reconnectIntervalMS` to tune both data and configuration connections.
@@ -291,8 +291,8 @@ Start with the networked data and configuration services above. Choose an additi
 For example, add `"routerGroup": "67bd3dfa4f9945dc86527f02"` alongside `clusterId` in each file. Start the services, then run each command in its own terminal.
 
 ```sh
-mongodb-typescript --port 27021 --shard-directory ./router-a --shard-network network.json
-mongodb-typescript --port 27022 --shard-directory ./router-b --shard-network network.json
+npx mongodb-database --port 27021 --shard-directory ./router-a --shard-network network.json
+npx mongodb-database --port 27022 --shard-directory ./router-b --shard-network network.json
 ```
 
 Give the driver both addresses. It can select either router for new operations and pins a transaction to one router. Keep the latest processed change-stream token so a replacement cursor can resume through another router.
@@ -373,7 +373,7 @@ This mode targets development with a fixed set of shards. Writes and complex que
 
 ```ts
 import { MongoClient } from "mongodb"
-import { startReplicaSet } from "mongodb-typescript/server"
+import { startReplicaSet } from "mongodb-database/server"
 
 const set = await startReplicaSet({ database: "shop", setName: "inventory" })
 const driver = new MongoClient(set.uri)
@@ -440,7 +440,7 @@ The programmatic API returns a set URI and direct member URIs. Use the driver fo
 
 ```ts
 import { MongoClient } from "mongodb"
-import { startProcessReplicaSet } from "mongodb-typescript/server"
+import { startProcessReplicaSet } from "mongodb-database/server"
 
 const set = await startProcessReplicaSet({
   directory: "./inventory",
@@ -498,7 +498,7 @@ The following example starts one member per invocation. Each process can read al
 ```ts
 import { X509Certificate } from "node:crypto"
 import { readFile } from "node:fs/promises"
-import { startReplicaMember, type ReplicaPeer } from "mongodb-typescript/server"
+import { startReplicaMember, type ReplicaPeer } from "mongodb-database/server"
 
 const id = Number(process.env.MEMBER_ID)
 const certs = await Promise.all([0, 1, 2].map(i => readFile(`keys/peer-${i}.crt`)))
@@ -525,7 +525,7 @@ process.once("SIGTERM", () => member.close())
 process.once("SIGINT", () => member.close())
 ```
 
-For the CLI, save the same settings as JSON. Use file paths for `peerTLS.cert`, `peerTLS.key` and `peerTLS.ca`, and optionally supply `peerTLS.passphraseFile`. The CLI resolves paths from the working directory. Run `mongodb-typescript --peer-config member-0.json` in one terminal and repeat for the other IDs. Each startup prints a driver URI with its current visible members. The driver discovers the primary after the election. A fresh voter reports `STARTUP2` and begins accepting reads once it has installed a committed state. The API also supplies `directUri`, `isPrimary`, `term` and `close()`.
+For the CLI, save the same settings as JSON. Use file paths for `peerTLS.cert`, `peerTLS.key` and `peerTLS.ca`, and optionally supply `peerTLS.passphraseFile`. The CLI resolves paths from the working directory. Run `npx mongodb-database --peer-config member-0.json` in one terminal and repeat for the other IDs. Each startup prints a driver URI with its current visible members. The driver discovers the primary after the election. A fresh voter reports `STARTUP2` and begins accepting reads once it has installed a committed state. The API also supplies `directUri`, `isPrimary`, `term` and `close()`.
 
 Peer connections use mutual TLS and verify the configured certificate fingerprints. Set `tls` separately for driver encryption. Supply the same static `auth.users` and `auth.roles` configuration to every member for authenticated driver access. Manage account changes through the member configurations. Each data member keeps its own `local` database.
 

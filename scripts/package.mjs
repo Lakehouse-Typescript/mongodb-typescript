@@ -6,7 +6,7 @@ import { once } from 'node:events'
 import { createInterface } from 'node:readline'
 import assert from 'node:assert/strict'
 import { MongoClient } from 'mongodb'
-const folder = await mkdtemp(join(tmpdir(), 'mongodb-typescript-consumer-'))
+const folder = await mkdtemp(join(tmpdir(), 'mongodb-database-consumer-'))
 try {
   const [{ filename, size, unpackedSize }] = JSON.parse(
     execFileSync('npm', ['pack', '--json', '--pack-destination', folder], { encoding: 'utf8' }),
@@ -20,15 +20,15 @@ try {
   const tree = JSON.parse(
     execFileSync('npm', ['ls', '--all', '--json'], { cwd: folder, encoding: 'utf8' }),
   )
-  assert.equal(tree.dependencies['mongodb-typescript'].dependencies, undefined)
+  assert.equal(tree.dependencies['mongodb-database'].dependencies, undefined)
   execFileSync(
     process.execPath,
     [
       '--input-type=module',
       '-e',
       `
-    import {MongoDB,EmbeddedClient} from 'mongodb-typescript'
-    import {NodeGridFSBucket,startConfigMember,startShardMember,startShardedCluster} from 'mongodb-typescript/server'
+    import {MongoDB,EmbeddedClient} from 'mongodb-database'
+    import {NodeGridFSBucket,startConfigMember,startShardMember,startShardedCluster} from 'mongodb-database/server'
     assert.equal(typeof startConfigMember,'function')
     assert.equal(typeof startShardMember,'function')
     assert.equal(typeof startShardedCluster,'function')
@@ -144,7 +144,7 @@ try {
   if (process.argv.includes('--network-shards'))
     execFileSync(
       process.execPath,
-      ['scripts/shard-network.mjs', join(folder, 'node_modules/.bin/mongodb-typescript')],
+      ['scripts/shard-network.mjs', join(folder, 'node_modules/.bin/mongodb-database')],
       { stdio: 'inherit' },
     )
   let shardCheckpoint
