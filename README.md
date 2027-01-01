@@ -15,7 +15,7 @@ npm ci
 npm run build
 ```
 
-The public npm package named `mongodb-typescript` is a separate project. [Install from source](#install-from-source) to use this build in your app.
+[Install from source](#install-from-source) to use this build in your app. The name `mongodb-typescript` on the public npm registry belongs to a separate project.
 
 ## Embedded collections
 
@@ -62,13 +62,13 @@ The server listens on loopback and allows anonymous access by default. Use a tru
 
 ## Local sharded clusters
 
+[Connect shards and routers](https://github.com/Lakehouse-Typescript/mongodb-typescript/blob/main/docs/clusters.md#local-sharded-clusters) or explore the [compatibility checks](https://github.com/Lakehouse-Typescript/mongodb-typescript/blob/main/docs/verification.md).
+
 ## Command line
 
 After `npm run build`, use `node dist/cli.js --help` for options or `node dist/cli.js --version` to check the version. The installed command is `mongodb`.
 
 Use `--database` to name the database and `--path` to keep it between sessions. Choose a fresh file for each independent example so a later query sees just that example’s documents.
-
-[Connect shards and routers](https://github.com/Lakehouse-Typescript/mongodb-typescript/blob/main/docs/clusters.md#local-sharded-clusters) or explore the [compatibility checks](https://github.com/Lakehouse-Typescript/mongodb-typescript/blob/main/docs/verification.md).
 
 ## Install from source
 

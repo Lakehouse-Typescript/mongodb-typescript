@@ -86,7 +86,7 @@ await db.removeQuerySettings(rule.queryShapeHash)
 
 The shape preserves predicate order and BSON literal types. Using strings for both fields lets these two queries share a rule. Choose sample values suitable for storage because the catalog retains the representative command. The returned `queryShapeHash` also accepts updates through `db.setQuerySettings(hash, patch)`. An update merges the supplied fields into the existing settings.
 
-Settings take priority over plan cache filters and hints. Use index names, key patterns or `{ $natural: 1 }` and `{ $natural: -1 }` for collection scans. The planner falls back to ordinary index selection when the requested indexes are unavailable. Use `reject: true` to block matching reads with code 411. Explain remains available for inspecting the shape and settings. For eligible equality joins, `queryFramework: "classic"` selects the pipeline implementation and `"sbe"` allows the embedded engine's optimized join.
+Settings take priority over plan cache filters and hints. Use index names, key patterns or `{ $natural: 1 }` and `{ $natural: -1 }` for collection scans. The planner uses ordinary index selection when the requested indexes are absent. Use `reject: true` to block matching reads with code 411. Explain remains available for inspecting the shape and settings. For eligible equality joins, `queryFramework: "classic"` selects the pipeline implementation and `"sbe"` allows the embedded engine's optimized join.
 
 An embedded client shares the settings catalog across databases and saves it with the database snapshot. On the local server, start with `transactions: true` to enable the replica set command surface. Run `setQuerySettings` and `removeQuerySettings` on `admin`. Use a collectionless aggregation with a leading `{ $querySettings: { showDebugQueryShape: true } }` to inspect the catalog.
 
@@ -609,7 +609,7 @@ console.log(await orders.stats(), await db.stats({ scale: 1024, freeStorage: tru
 
 Storage statistics measure logical BSON bytes. Each index entry contributes its encoded key tuple and an eight-byte record locator. The first size request after a key change measures that index and caches the result. Time-series storage uses packed buckets. Database totals include view definitions. A scale of 1024 reports KiB, with collection sizes rounded down and database totals retaining fractional units. These figures describe the data held by the engine. File snapshots also include metadata and retained change history.
 
-For a file-backed database, `fsUsedSize` and `fsTotalSize` report usage and capacity of its filesystem in the requested units. Memory stores, empty database catalogs and runtimes without filesystem statistics return zero. A router adds the member readings, so shards on a shared disk each contribute that disk’s capacity.
+For a file-backed database, `fsUsedSize` and `fsTotalSize` report usage and capacity of its filesystem in the requested units. Memory stores, empty database catalogs and runtimes that omit filesystem statistics return zero. A router adds the member readings, so shards on a shared disk each contribute that disk’s capacity.
 
 ## List databases and collections
 

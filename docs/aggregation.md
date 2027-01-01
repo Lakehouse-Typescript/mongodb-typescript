@@ -213,7 +213,7 @@ console.log(plan.strategy, plan.indexName, plan.totalKeysExamined)
 
 The embedded plan reports `EQ_LOOKUP` for eligible equality joins. The driver exposes the strategy under `queryPlanner.winningPlan.queryPlan`. With `IndexedLoopJoin`, each distinct local key probes a matching foreign index. The engine checks the leading field, visibility, collation and coverage of the foreign collection when choosing the index. A compound index can serve both simple and correlated joins. The planner moves independent filters, sorts and pagination ahead of eligible joins. Conditions on the attached array run once the matches are available. The totals include the outer scan, which appears under `inputStage`.
 
-For an unindexed join, the engine can build a `HashJoin` for up to 10,000 foreign records and 100 MiB of document data. Larger collections and queries with `allowDiskUse: false` use a `NestedLoopJoin` when a suitable index is unavailable. A missing collection produces an empty result array for each input.
+For an unindexed join, the engine can build a `HashJoin` for up to 10,000 foreign records and 100 MiB of document data. Larger collections and queries with `allowDiskUse: false` use a `NestedLoopJoin` when the query needs a collection scan. If the target collection is absent, each input receives an empty result array.
 
 A matching foreign row appears once even when several keys match. Missing fields and empty local arrays use a `null` key. The inner pipeline runs on the matches and can access the input through `let`. A nested join inherits those variables.
 

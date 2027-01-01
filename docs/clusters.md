@@ -422,7 +422,7 @@ try {
 
 Run this example with a connected driver and a healthy three-member set. The local election and driver discovery happen separately. Waiting for the driver's primary notification keeps the next operation on the new primary. A request that races the outage can receive a network error. Use a timeout for the notification when testing extended outages.
 
-Read `set.primary` to check leadership. It returns `undefined` while an election is pending or a majority is unavailable. Read `set.client` and `set.db` again after an election to get the current primary. Existing handles stay attached to their original engine. The former primary rejects writes with code 10107. A transaction interrupted by step-down can be retried from the beginning.
+Read `set.primary` to check leadership. During an election or a loss of quorum, it returns `undefined`. Read `set.client` and `set.db` again after an election to get the current primary. Existing handles stay attached to their original engine. The former primary rejects writes with code 10107. A transaction interrupted by step-down can be retried from the beginning.
 
 Run `replSetStepDown` on the primary to request a handoff. Use a direct member connection to run `replSetFreeze` or `replSetStepUp` on a secondary. The local election coordinator selects an eligible member in configuration order. Paused members count toward the configured majority size and become eligible again after catch-up. For a fixed primary, choose `elections: false` or the CLI option `--fixed-primary`. This configuration gives member zero priority one and lists the other members as passive secondaries.
 
