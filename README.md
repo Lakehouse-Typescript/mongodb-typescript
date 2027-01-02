@@ -1,4 +1,4 @@
-# MongoDB TypeScript
+# MongoDB TypeScript - Query BSON documents and run aggregation pipelines
 
 Store and query BSON documents directly in Node.js or connect a MongoDB driver to a local server. Build indexes, combine collections in aggregation pipelines and resume change streams from a saved position.
 

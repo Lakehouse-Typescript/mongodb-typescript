@@ -1,5 +1,5 @@
 import { expressionFields } from '../query/planning/covered.js'
-import { countInput } from '../commands/count.js'
+import { countInput } from '../commands/count-plan.js'
 import { unionWith } from './lookup.js'
 import type { QueryOptions } from '../query/options.js'
 import { independent } from './equality-join.js'
